@@ -145,3 +145,31 @@ test('restores the whole board and shows an error when a cross-lane save fails',
     'Could not save the card move'
   );
 });
+
+test('moves a card from the menu to the end of the destination lane', async () => {
+  await setup();
+  vi.mocked(moveBoardTask).mockResolvedValue(undefined);
+  fireEvent.change(
+    screen.getByRole('combobox', { name: 'Move first to another status' }),
+    {
+      target: { value: 'in_progress' },
+    }
+  );
+  expect(moveBoardTask).toHaveBeenCalledWith('first', 'in_progress', null);
+  expect(order('In progress')).toEqual(['destination', 'first']);
+  await act(async () => {});
+});
+
+test('returns focus to Completed when a menu move hides its card', async () => {
+  await setup();
+  vi.mocked(moveBoardTask).mockResolvedValue(undefined);
+  const menu = screen.getByRole('combobox', {
+    name: 'Move first to another status',
+  });
+  menu.focus();
+  fireEvent.change(menu, { target: { value: 'completed' } });
+  await act(async () => {});
+  const completed = screen.getByRole('button', { name: 'Completed (1)' });
+  expect(completed).toHaveFocus();
+  expect(completed).toHaveAttribute('aria-expanded', 'false');
+});
