@@ -40,6 +40,14 @@ describe('Dashboard endpoint', () => {
       'completed',
       user
     );
+    const unassigned = await TaskService.createTask(
+      'Review handoff',
+      undefined,
+      project._id,
+      null,
+      'code_review',
+      user
+    );
     const outsideProject = (await ProjectService.createProject(
       'Outside Project',
       '',
@@ -50,7 +58,7 @@ describe('Dashboard endpoint', () => {
       undefined,
       outsideProject._id,
       null,
-      'todo',
+      'code_review',
       otherUser
     );
     // Simulate a task assigned before the user was removed from that project.
@@ -79,6 +87,16 @@ describe('Dashboard endpoint', () => {
       repliesNeeded: true,
       inReview: true,
     });
+    expect(response.body.readyForReview).toHaveLength(2);
+    expect(response.body.readyForReview).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ taskId: unassigned._id, assignee: null }),
+        expect.objectContaining({
+          taskId: assigned._id,
+          assignee: 'Dashboard User',
+        }),
+      ])
+    );
     expect(response.body.activeWork[0].title).not.toBe('Should not appear');
   });
 

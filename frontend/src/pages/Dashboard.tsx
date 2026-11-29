@@ -39,6 +39,7 @@ const Dashboard: React.FC<{ updatedTask?: Task }> = ({ updatedTask }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
+  const [queue, setQueue] = useState<'assigned' | 'review'>('assigned');
   const [filter, setFilter] = useState<Filter>('all');
 
   const loadDashboard = async (isRefresh = false) => {
@@ -83,15 +84,22 @@ const Dashboard: React.FC<{ updatedTask?: Task }> = ({ updatedTask }) => {
     window.location.replace('/login');
   };
 
-  const openTask = (task: { taskId?: string; projectId: string }) => {
-    if (task.taskId) {
-      navigate(`/projects/${task.projectId}/task/${task.taskId}`, {
+  const openTask = (task: {
+    taskId?: string;
+    id?: string;
+    projectId: string;
+  }) => {
+    const taskId = task.taskId ?? task.id;
+    if (taskId) {
+      navigate(`/projects/${task.projectId}/task/${taskId}`, {
         state: { taskOpener: location },
       });
     } else {
       navigate(`/projects/${task.projectId}`);
     }
   };
+
+  const reviewTasks = data?.readyForReview ?? [];
 
   if (loading) {
     return (
@@ -133,101 +141,158 @@ const Dashboard: React.FC<{ updatedTask?: Task }> = ({ updatedTask }) => {
 
       {data && (
         <>
-          <section className="dashboard-metrics" aria-label="Work summary">
-            <Metric
-              label="Waiting on me"
-              value={data.summary.waitingOnMe}
-              tone="blue"
-            />
-            <Metric label="Blocked" value={data.summary.blocked} tone="red" />
-            <Metric
-              label="In review"
-              value={data.summary.inReview}
-              tone="purple"
-            />
-            <Metric
-              label="Replies needed"
-              value={data.summary.repliesNeeded}
-              tone="amber"
-            />
+          <section className="dashboard-metrics" aria-label="Work queues">
+            <button
+              type="button"
+              className="dashboard-metric dashboard-metric--blue"
+              aria-pressed={queue === 'assigned'}
+              onClick={() => setQueue('assigned')}
+            >
+              <span>Assigned to me</span>
+              <strong>{data.activeWork.length}</strong>
+            </button>
+            <button
+              type="button"
+              className="dashboard-metric dashboard-metric--purple"
+              aria-pressed={queue === 'review'}
+              onClick={() => setQueue('review')}
+            >
+              <span>Ready for review</span>
+              <strong>{reviewTasks.length}</strong>
+            </button>
           </section>
+          {!data.activeWork.length && !reviewTasks.length && (
+            <div className="dashboard-empty dashboard-queue-empty">
+              <p>You have no assigned work or tasks waiting for review.</p>
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    data.recentProject
+                      ? '/projects/' + data.recentProject.id
+                      : '/projects'
+                  )
+                }
+              >
+                {data.recentProject ? 'Open recent project' : 'Browse projects'}
+              </button>
+            </div>
+          )}
 
           <section className="dashboard-layout">
             <div className="dashboard-main-column">
-              <div className="dashboard-section-heading">
-                <div>
-                  <p className="dashboard-eyebrow">Your working queue</p>
-                  <h2>My active work</h2>
-                </div>
-                <span>{visibleTasks.length} shown</span>
-              </div>
-              <div className="dashboard-controls">
-                <label className="dashboard-search">
-                  <span className="sr-only">Search active work</span>
-                  <input
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search your tasks"
-                  />
-                </label>
-                <label className="dashboard-filter">
-                  <span className="sr-only">Filter active work</span>
-                  <select
-                    value={filter}
-                    onChange={(event) =>
-                      setFilter(event.target.value as Filter)
-                    }
-                  >
-                    <option value="all">All</option>
-                    <option value="waiting">Waiting on me</option>
-                    <option value="in_progress">In progress</option>
-                    <option value="code_review">Code review</option>
-                    <option value="blocked">Blocked</option>
-                    <option value="comments">Comments</option>
-                  </select>
-                </label>
-              </div>
-              <div className="dashboard-task-list">
-                {visibleTasks.map((task) => (
-                  <button
-                    className="dashboard-task-card"
-                    key={task.id}
-                    onClick={() => openTask(task)}
-                  >
-                    <div className="dashboard-task-topline">
-                      <span>{task.projectName}</span>
-                      <time dateTime={task.updatedAt}>
-                        {formatRelativeTime(task.updatedAt)}
-                      </time>
+              {queue === 'assigned' ? (
+                <>
+                  <div className="dashboard-section-heading">
+                    <div>
+                      <h2>Assigned to me</h2>
                     </div>
-                    <h3>{task.title}</h3>
-                    <div className="dashboard-task-meta">
-                      <span
-                        className={`status-badge status-badge--${task.status}`}
-                      >
-                        {statusLabels[task.status]}
-                      </span>
-                      {task.waitingOnMe && (
-                        <span className="attention-badge">Needs attention</span>
-                      )}
-                      {task.blocked && (
-                        <span className="attention-badge attention-badge--danger">
-                          Blocked
-                        </span>
-                      )}
-                    </div>
-                    {task.latestUpdate && <p>{task.latestUpdate}</p>}
-                    {task.latestUpdateAuthor && (
-                      <small>{task.latestUpdateAuthor} · latest update</small>
-                    )}
-                  </button>
-                ))}
-                {!visibleTasks.length && (
-                  <div className="dashboard-empty">
-                    No active tasks match this view.
+                    <span>{visibleTasks.length} shown</span>
                   </div>
-                )}
-              </div>
+                  <div className="dashboard-controls">
+                    <label className="dashboard-search">
+                      <span className="sr-only">Search active work</span>
+                      <input
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder="Search your tasks"
+                      />
+                    </label>
+                    <label className="dashboard-filter">
+                      <span className="sr-only">Filter active work</span>
+                      <select
+                        value={filter}
+                        onChange={(event) =>
+                          setFilter(event.target.value as Filter)
+                        }
+                      >
+                        <option value="all">All</option>
+                        <option value="waiting">Waiting on me</option>
+                        <option value="in_progress">In progress</option>
+                        <option value="code_review">Code review</option>
+                        <option value="blocked">Blocked</option>
+                        <option value="comments">Comments</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div className="dashboard-task-list">
+                    {visibleTasks.map((task) => (
+                      <button
+                        className="dashboard-task-card"
+                        key={task.id}
+                        onClick={() => openTask(task)}
+                      >
+                        <div className="dashboard-task-topline">
+                          <span>{task.projectName}</span>
+                          <time dateTime={task.updatedAt}>
+                            {formatRelativeTime(task.updatedAt)}
+                          </time>
+                        </div>
+                        <h3>{task.title}</h3>
+                        <div className="dashboard-task-meta">
+                          <span
+                            className={`status-badge status-badge--${task.status}`}
+                          >
+                            {statusLabels[task.status]}
+                          </span>
+                          {task.waitingOnMe && (
+                            <span className="attention-badge">
+                              Needs attention
+                            </span>
+                          )}
+                          {task.blocked && (
+                            <span className="attention-badge attention-badge--danger">
+                              Blocked
+                            </span>
+                          )}
+                        </div>
+                        {task.latestUpdate && <p>{task.latestUpdate}</p>}
+                        {task.latestUpdateAuthor && (
+                          <small>
+                            {task.latestUpdateAuthor} · latest update
+                          </small>
+                        )}
+                      </button>
+                    ))}
+                    {!visibleTasks.length && (
+                      <div className="dashboard-empty">
+                        No active tasks match this view.
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="dashboard-section-heading">
+                    <h2>Ready for review</h2>
+                    <span>{reviewTasks.length} shown</span>
+                  </div>
+                  <div className="dashboard-task-list">
+                    {reviewTasks.map((task) => (
+                      <button
+                        type="button"
+                        className="dashboard-task-card"
+                        key={task.taskId}
+                        onClick={() => openTask(task)}
+                      >
+                        <div className="dashboard-task-topline">
+                          <span>{task.projectName}</span>
+                          <time dateTime={task.updatedAt}>
+                            {formatRelativeTime(task.updatedAt)}
+                          </time>
+                        </div>
+                        <h3>{task.title}</h3>
+                        <small>{task.assignee ?? 'Unassigned'}</small>
+                      </button>
+                    ))}
+                    {!reviewTasks.length && (
+                      <p className="dashboard-empty">
+                        No tasks are ready for review.
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
             <aside className="dashboard-side-column">
@@ -335,21 +400,6 @@ const Dashboard: React.FC<{ updatedTask?: Task }> = ({ updatedTask }) => {
     </main>
   );
 };
-
-const Metric = ({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: number;
-  tone: string;
-}) => (
-  <article className={`dashboard-metric dashboard-metric--${tone}`}>
-    <span>{label}</span>
-    <strong>{value}</strong>
-  </article>
-);
 
 const DashboardList = ({
   title,
