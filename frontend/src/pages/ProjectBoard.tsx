@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { avatarSource } from '../utils/avatar';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -19,7 +19,7 @@ import { User } from '../types/index';
 import {
   getTasksByProject,
   createTask,
-  updateTaskStatus,
+  moveBoardTask,
   updateTaskDetails,
   uploadTaskImages,
   addTaskComment,
@@ -59,10 +59,31 @@ const ProjectBoard: React.FC = () => {
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
   const [assigneeFilter, setAssigneeFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [movePending, setMovePending] = useState(false);
+  const [moveError, setMoveError] = useState('');
+  const moving = useRef(false);
+  const currentProject = useRef(projectId);
+  const boardElement = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef<string | null>(null);
+  currentProject.current = projectId;
+
+  useEffect(() => {
+    if (movePending || !restoreFocus.current) return;
+    if (document.activeElement === document.body) {
+      const cards =
+        boardElement.current?.querySelectorAll<HTMLElement>('[data-task-id]');
+      Array.from(cards ?? [])
+        .find((card) => card.dataset.taskId === restoreFocus.current)
+        ?.focus();
+    }
+    restoreFocus.current = null;
+  }, [movePending]);
 
   // Load tasks and project members
   useEffect(() => {
     if (!projectId) return;
+    setMoveError('');
 
     const load = async () => {
       try {
@@ -101,7 +122,7 @@ const ProjectBoard: React.FC = () => {
 
   const onDragEnd = async (result: DropResult) => {
     const { destination, source, draggableId } = result;
-    if (!destination) return;
+    if (!destination || moving.current) return;
     if (
       destination.droppableId === source.droppableId &&
       destination.index === source.index
@@ -109,18 +130,38 @@ const ProjectBoard: React.FC = () => {
       return;
 
     const newStatus = destination.droppableId as TaskStatus;
-
-    // Optimistic UI update
-    setTasks((prev) =>
-      prev.map((task) =>
-        task._id === draggableId ? { ...task, status: newStatus } : task
-      )
+    const task = tasks.find((candidate) => candidate._id === draggableId);
+    if (!task) return;
+    const beforeMove = tasks;
+    const targetTasks = tasksByStatus(newStatus).filter(
+      (candidate) => candidate._id !== draggableId
     );
+    const beforeTaskId = targetTasks[destination.index]?._id ?? null;
+    const next = tasks.filter((candidate) => candidate._id !== draggableId);
+    const insertAt = beforeTaskId
+      ? next.findIndex((candidate) => candidate._id === beforeTaskId)
+      : next.length;
+    next.splice(insertAt, 0, { ...task, status: newStatus });
 
+    moving.current = true;
+    setMovePending(true);
+    setMoveError('');
+    setTasks(next);
     try {
-      await updateTaskStatus(draggableId, newStatus);
+      await moveBoardTask(draggableId, newStatus, beforeTaskId);
     } catch {
-      alert('Failed to update task status');
+      if (currentProject.current === projectId) {
+        setTasks(beforeMove);
+        setMoveError(
+          'Could not save the card move. Refresh the board and try again.'
+        );
+      }
+    } finally {
+      if (result.mode === 'SNAP' && currentProject.current === projectId) {
+        restoreFocus.current = draggableId;
+      }
+      moving.current = false;
+      setMovePending(false);
     }
   };
 
@@ -184,7 +225,15 @@ const ProjectBoard: React.FC = () => {
     ? STATUSES
     : STATUSES.filter((status) => status !== 'completed');
 
+  const query = search.trim().toLowerCase();
   const filteredTasks = tasks.filter((task) => {
+    if (
+      query &&
+      !task.title.toLowerCase().includes(query) &&
+      !task.description?.toLowerCase().includes(query)
+    ) {
+      return false;
+    }
     if (assigneeFilter === 'unassigned') return !assignedUser(task);
     if (assigneeFilter === 'all') return true;
     return assignedUser(task)?._id === assigneeFilter;
@@ -192,6 +241,10 @@ const ProjectBoard: React.FC = () => {
 
   const tasksByStatus = (status: TaskStatus) =>
     filteredTasks.filter((task) => task.status === status);
+
+  const hasNoMatches =
+    (query !== '' || assigneeFilter !== 'all') &&
+    !filteredTasks.some((task) => visibleStatuses.includes(task.status));
 
   if (loading) return <p style={{ padding: 24 }}>Loading board...</p>;
 
@@ -205,6 +258,7 @@ const ProjectBoard: React.FC = () => {
         <div className="board-actions">
           <button
             className="add-task-button"
+            disabled={movePending}
             onClick={() => setShowModal(true)}
           >
             + Add task
@@ -213,6 +267,24 @@ const ProjectBoard: React.FC = () => {
       </div>
 
       <div className="board-filters" aria-label="Board filters">
+        <div className="board-search">
+          <label className="board-filter">
+            <span>Search tickets</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="clear-board-search"
+            disabled={!search}
+            onClick={() => setSearch('')}
+          >
+            Clear search
+          </button>
+        </div>
         <label className="board-filter">
           <span>Assignee</span>
           <select
@@ -238,8 +310,22 @@ const ProjectBoard: React.FC = () => {
         </label>
       </div>
 
+      {hasNoMatches && (
+        <p className="board-no-matches" role="status">
+          No tickets match your filters.
+        </p>
+      )}
+      {moveError && (
+        <p className="board-move-error" role="alert">
+          {moveError}
+        </p>
+      )}
+
       <DragDropContext onDragEnd={onDragEnd}>
-        <div className={`board board--${visibleStatuses.length}`}>
+        <div
+          ref={boardElement}
+          className={`board board--${visibleStatuses.length}`}
+        >
           {visibleStatuses.map((status) => {
             const statusTasks = tasksByStatus(status);
             return (
@@ -261,6 +347,7 @@ const ProjectBoard: React.FC = () => {
                           key={task._id}
                           draggableId={task._id}
                           index={index}
+                          isDragDisabled={movePending}
                         >
                           {(provided) => (
                             <div
@@ -271,7 +358,10 @@ const ProjectBoard: React.FC = () => {
                                 ...provided.draggableProps.style,
                               }}
                               className="task-card"
-                              onClick={() => setSelectedTask(task)}
+                              data-task-id={task._id}
+                              onClick={() => {
+                                if (!moving.current) setSelectedTask(task);
+                              }}
                             >
                               <h4 className="task-title">{task.title}</h4>
                               {task.description && (
