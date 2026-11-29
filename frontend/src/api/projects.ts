@@ -31,3 +31,24 @@ export const removeUserFromProject = async (
 ) => {
   await api.delete(`/projects/${projectId}/users/${userId}`);
 };
+
+export interface DeletedProject {
+  _id: string;
+  name: string;
+  deletedAt: string;
+}
+
+export const getDeletedProjects = async (): Promise<DeletedProject[]> => {
+  const response = await api.get<DeletedProject[]>('/projects/deleted');
+  return response.data;
+};
+
+export const deleteProject = async (id: string): Promise<DeletedProject> => {
+  const response = await api.delete<DeletedProject>('/projects/' + id);
+  return response.data;
+};
+
+export const restoreProject = async (id: string): Promise<Project> => {
+  const response = await api.post<Project>('/projects/' + id + '/restore');
+  return response.data;
+};

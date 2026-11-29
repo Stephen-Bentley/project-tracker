@@ -36,7 +36,9 @@ export class DashboardService {
       };
     const [rows, overdue] = await Promise.all([
       pool.query(
-        'SELECT id FROM tasks WHERE project_id = ANY($1::varchar[]) AND assigned_to = $2 ORDER BY updated_at DESC',
+        `SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id
+          WHERE p.deleted_at IS NULL AND t.project_id = ANY($1::varchar[]) AND t.assigned_to = $2
+          ORDER BY t.updated_at DESC`,
         [ids, userId]
       ),
       pool.query<{
@@ -45,17 +47,25 @@ export class DashboardService {
         project_id: string;
         due_date: string;
       }>(
-        `SELECT id, title, project_id, to_char(due_date, 'YYYY-MM-DD') AS due_date
-         FROM tasks WHERE project_id = ANY($1::varchar[])
+        `SELECT t.id, t.title, t.project_id, to_char(t.due_date, 'YYYY-MM-DD') AS due_date
+         FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.deleted_at IS NULL AND t.project_id = ANY($1::varchar[])
            AND due_date < $2::date AND status NOT IN ('completed', 'done')
-         ORDER BY tasks.due_date, id`,
+         ORDER BY t.due_date, t.id`,
         [ids, today]
       ),
     ]);
     const hydrated = await Promise.all(
-      rows.rows.map((row: any) => TaskService.getTask(row.id))
+      rows.rows.map(async (row) => {
+        try {
+          return await TaskService.getTask(row.id);
+        } catch (error) {
+          if ((error as { status?: number }).status !== 404) throw error;
+          return undefined;
+        }
+      })
     );
     const tasks = hydrated
+      .filter((task) => task !== undefined)
       .filter((task) => !terminal.includes(task.status as TaskStatus))
       .map((task) => {
         const latestComment = task.comments[task.comments.length - 1];

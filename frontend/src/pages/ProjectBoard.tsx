@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { avatarSource } from '../utils/avatar';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, Link } from 'react-router-dom';
 import {
   DragDropContext,
   Droppable,
@@ -49,12 +49,12 @@ const normalizeTask = (task: Task): Task =>
 
 const ProjectBoard: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
-  const navigate = useNavigate();
 
   const [ProjectName, setProjectName] = useState('');
   const [tasks, setTasks] = useState<Task[]>([]);
   const [members, setMembers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
@@ -85,6 +85,8 @@ const ProjectBoard: React.FC = () => {
     if (!projectId) return;
     setMoveError('');
 
+    setUnavailable(false);
+    setLoading(true);
     const load = async () => {
       try {
         const [tasksData, projectData] = await Promise.all([
@@ -96,15 +98,14 @@ const ProjectBoard: React.FC = () => {
         setMembers(projectData.members);
       } catch (err) {
         console.error(err);
-        alert('Failed to load project or tasks');
-        navigate('/projects');
+        setUnavailable(true);
       } finally {
         setLoading(false);
       }
     };
 
     load();
-  }, [projectId, navigate]);
+  }, [projectId]);
 
   const handleCreateTask = async (
     title: string,
@@ -247,6 +248,14 @@ const ProjectBoard: React.FC = () => {
     !filteredTasks.some((task) => visibleStatuses.includes(task.status));
 
   if (loading) return <p style={{ padding: 24 }}>Loading board...</p>;
+  if (unavailable) {
+    return (
+      <main className="board-page">
+        <h1>Project unavailable</h1>
+        <Link to="/projects">Back to projects</Link>
+      </main>
+    );
+  }
 
   return (
     <main className="board-page">

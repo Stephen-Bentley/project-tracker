@@ -7,6 +7,9 @@ import {
   getProjectById,
   updateProjectMembers,
   getAllProjects,
+  getDeletedProjects,
+  deleteProject,
+  restoreProject,
 } from '../controllers/project.controller';
 import { authenticate } from '../middleware/auth.middleware';
 import { requireAdmin } from '../middleware/role.middleware';
@@ -28,6 +31,9 @@ router.post(
   createProject
 );
 router.get('/mine', authenticate, getMyProjects);
+router.get('/deleted', authenticate, requireAdmin, getDeletedProjects);
+router.delete('/:projectId', authenticate, requireAdmin, deleteProject);
+router.post('/:projectId/restore', authenticate, requireAdmin, restoreProject);
 
 router.post(
   '/:projectId/users',

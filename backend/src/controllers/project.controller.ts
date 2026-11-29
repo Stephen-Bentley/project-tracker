@@ -83,3 +83,15 @@ export const getAllProjects = async (req: AuthRequest, res: Response) => {
   const projects = await ProjectService.getAllProjects();
   res.json(projects);
 };
+
+export const getDeletedProjects = async (_req: AuthRequest, res: Response) => {
+  res.json(await ProjectService.getDeletedProjects());
+};
+
+export const deleteProject = async (req: AuthRequest, res: Response) => {
+  res.json(await ProjectService.deleteProject(String(req.params.projectId)));
+};
+
+export const restoreProject = async (req: AuthRequest, res: Response) => {
+  res.json(await ProjectService.restoreProject(String(req.params.projectId)));
+};
