@@ -97,6 +97,21 @@ describe('Dashboard endpoint', () => {
         }),
       ])
     );
+    expect(response.body.projectOverview).toEqual([
+      expect.objectContaining({ projectId: project._id, inReview: 2 }),
+    ]);
+    expect(response.body.recentUpdates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: unassigned._id, projectId: project._id }),
+        expect.objectContaining({
+          id: assigned._id,
+          latestUpdate: 'Can you check this?',
+        }),
+      ])
+    );
+    expect(response.body.recentUpdates).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: outsideTask._id })])
+    );
     expect(response.body.activeWork[0].title).not.toBe('Should not appear');
   });
 

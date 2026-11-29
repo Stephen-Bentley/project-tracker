@@ -55,6 +55,24 @@ export interface DashboardData {
     reason: string;
     severity: 'high' | 'medium';
   }>;
-  recentUpdates: DashboardTask[];
+  projectOverview?: Array<{
+    projectId: string;
+    projectName: string;
+    lastTaskUpdate: string | null;
+    todo: number;
+    inProgress: number;
+    inReview: number;
+  }>;
+  recentUpdates: Array<
+    Pick<
+      DashboardTask,
+      | 'id'
+      | 'projectId'
+      | 'projectName'
+      | 'title'
+      | 'updatedAt'
+      | 'latestUpdate'
+    >
+  >;
   generatedAt: string;
 }

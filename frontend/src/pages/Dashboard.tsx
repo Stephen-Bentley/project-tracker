@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { logoutSession } from '../api/session';
 import { getDashboard } from '../api/dashboard';
 import { DashboardData, DashboardTask } from '../types/dashboard';
@@ -339,6 +339,39 @@ const Dashboard: React.FC<{ updatedTask?: Task }> = ({ updatedTask }) => {
                 )}
               </section>
             </aside>
+          </section>
+
+          <section className="dashboard-panel dashboard-updates">
+            <div className="dashboard-section-heading dashboard-section-heading--compact">
+              <h2>Project overview</h2>
+              <Link to="/projects">View all projects</Link>
+            </div>
+            {data.projectOverview?.length ? (
+              data.projectOverview.map((project) => (
+                <Link
+                  className="dashboard-update-item dashboard-project-row"
+                  key={project.projectId}
+                  to={'/projects/' + project.projectId}
+                >
+                  <span>
+                    <strong>{project.projectName}</strong>
+                    <small>
+                      {project.lastTaskUpdate
+                        ? 'Updated ' +
+                          formatRelativeTime(project.lastTaskUpdate)
+                        : 'No task activity'}
+                    </small>
+                  </span>
+                  <span className="dashboard-project-counts">
+                    <span>{project.todo} To do</span>
+                    <span>{project.inProgress} In progress</span>
+                    <span>{project.inReview} Code review</span>
+                  </span>
+                </Link>
+              ))
+            ) : (
+              <p className="dashboard-panel-empty">No projects to show yet.</p>
+            )}
           </section>
 
           <section className="dashboard-panel dashboard-updates">

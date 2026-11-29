@@ -409,3 +409,17 @@
 .dashboard-queue-empty {
   margin-bottom: 22px;
 }
+
+.dashboard-project-row {
+  align-items: center;
+  color: var(--text);
+  justify-content: space-between;
+  text-decoration: none;
+}
+
+.dashboard-project-counts {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  gap: 12px;
+}

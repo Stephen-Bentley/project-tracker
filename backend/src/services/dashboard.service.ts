@@ -30,49 +30,107 @@ export class DashboardService {
         activeWork: [],
         readyForReview: [],
         recentProject: null,
+        projectOverview: [],
         todaysFocus: [],
         watchList: [],
         overdueWork: [],
         recentUpdates: [],
         generatedAt: new Date().toISOString(),
       };
-    const [rows, overdue, review, recentProject] = await Promise.all([
-      pool.query(
-        'SELECT id FROM tasks WHERE project_id = ANY($1::varchar[]) AND assigned_to = $2 ORDER BY updated_at DESC',
-        [ids, userId]
-      ),
-      pool.query<{
-        id: string;
-        title: string;
-        project_id: string;
-        due_date: string;
-      }>(
-        `SELECT id, title, project_id, to_char(due_date, 'YYYY-MM-DD') AS due_date
+    const [rows, overdue, review, recentProject, overview, recentUpdates] =
+      await Promise.all([
+        pool.query(
+          'SELECT id FROM tasks WHERE project_id = ANY($1::varchar[]) AND assigned_to = $2 ORDER BY updated_at DESC',
+          [ids, userId]
+        ),
+        pool.query<{
+          id: string;
+          title: string;
+          project_id: string;
+          due_date: string;
+        }>(
+          `SELECT id, title, project_id, to_char(due_date, 'YYYY-MM-DD') AS due_date
          FROM tasks WHERE project_id = ANY($1::varchar[])
            AND due_date < $2::date AND status <> 'completed'
          ORDER BY tasks.due_date, id`,
-        [ids, today]
-      ),
-      pool.query<{
-        id: string;
-        title: string;
-        project_id: string;
-        assignee: string | null;
-        updated_at: Date;
-      }>(
-        `SELECT t.id, t.title, t.project_id, u.name AS assignee, t.updated_at
+          [ids, today]
+        ),
+        pool.query<{
+          id: string;
+          title: string;
+          project_id: string;
+          assignee: string | null;
+          updated_at: Date;
+        }>(
+          `SELECT t.id, t.title, t.project_id, u.name AS assignee, t.updated_at
           FROM tasks t LEFT JOIN users u ON u.id = t.assigned_to
           WHERE t.project_id = ANY($1::varchar[]) AND t.status IN ('code_review', 'done')
           ORDER BY t.updated_at DESC, t.id`,
-        [ids]
-      ),
-      pool.query<{ id: string; name: string }>(
-        `SELECT p.id, p.name FROM projects p LEFT JOIN tasks t ON p.id = t.project_id
+          [ids]
+        ),
+        pool.query<{ id: string; name: string }>(
+          `SELECT p.id, p.name FROM projects p LEFT JOIN tasks t ON p.id = t.project_id
           WHERE p.id = ANY($1::varchar[]) GROUP BY p.id
           ORDER BY GREATEST(p.updated_at, MAX(t.updated_at)) DESC, p.id LIMIT 1`,
-        [ids]
-      ),
-    ]);
+          [ids]
+        ),
+        pool.query<{
+          id: string;
+          name: string;
+          last_task_update: Date | null;
+          todo: number;
+          in_progress: number;
+          code_review: number;
+        }>(
+          `WITH scoped_tasks AS (
+            SELECT id, project_id, status, updated_at FROM tasks WHERE project_id = ANY($1::varchar[])
+          ), last_activity AS (
+            SELECT a.task_id, MAX(a.created_at) AS latest
+            FROM task_activities a JOIN scoped_tasks t ON t.id = a.task_id GROUP BY a.task_id
+          )
+          SELECT p.id, p.name, MAX(GREATEST(t.updated_at, activity.latest)) AS last_task_update,
+            COUNT(*) FILTER (WHERE t.status = 'todo')::int AS todo,
+            COUNT(*) FILTER (WHERE t.status = 'in_progress')::int AS in_progress,
+            COUNT(*) FILTER (WHERE t.status IN ('code_review', 'done'))::int AS code_review
+          FROM projects p
+          LEFT JOIN scoped_tasks t ON t.project_id = p.id
+          LEFT JOIN last_activity activity ON activity.task_id = t.id
+          WHERE p.id = ANY($1::varchar[]) GROUP BY p.id
+          ORDER BY last_task_update DESC NULLS LAST, p.name, p.id LIMIT 5`,
+          [ids]
+        ),
+        pool.query<{
+          id: string;
+          title: string;
+          project_id: string;
+          changed_at: Date;
+          latest_update: string | null;
+        }>(
+          `WITH scoped_tasks AS (
+            SELECT id, title, project_id, updated_at FROM tasks WHERE project_id = ANY($1::varchar[])
+          ), last_activity AS (
+            SELECT DISTINCT ON (a.task_id) a.task_id, a.type, a.message, a.created_at
+            FROM task_activities a JOIN scoped_tasks t ON t.id = a.task_id
+            ORDER BY a.task_id, a.created_at DESC, a.id
+          ), last_comment AS (
+            SELECT DISTINCT ON (c.task_id) c.task_id, c.body, c.created_at
+            FROM task_comments c JOIN scoped_tasks t ON t.id = c.task_id
+            ORDER BY c.task_id, c.created_at DESC, c.id
+          )
+          SELECT t.id, t.title, t.project_id,
+            GREATEST(t.updated_at, activity.created_at, comment.created_at) AS changed_at,
+            CASE
+              WHEN activity.type = 'comment_added' OR comment.created_at >= activity.created_at
+              THEN COALESCE(comment.body, activity.message)
+              ELSE COALESCE(activity.message, comment.body)
+            END AS latest_update
+          FROM scoped_tasks t
+          LEFT JOIN last_activity activity ON activity.task_id = t.id
+          LEFT JOIN last_comment comment ON comment.task_id = t.id
+          ORDER BY changed_at DESC, t.id LIMIT 6`,
+          [ids]
+        ),
+      ]);
     const hydrated = await Promise.all(
       rows.rows.map((row: any) => TaskService.getTask(row.id))
     );
@@ -178,7 +236,22 @@ export class DashboardService {
           severity: (t.blocked || t.repliesNeeded ? 'high' : 'medium') as
             'high' | 'medium',
         })),
-      recentUpdates: tasks.slice(0, 6),
+      projectOverview: overview.rows.map((row) => ({
+        projectId: row.id,
+        projectName: row.name,
+        lastTaskUpdate: row.last_task_update?.toISOString() ?? null,
+        todo: row.todo,
+        inProgress: row.in_progress,
+        inReview: row.code_review,
+      })),
+      recentUpdates: recentUpdates.rows.map((row) => ({
+        id: row.id,
+        projectId: row.project_id,
+        projectName: names.get(row.project_id) || '',
+        title: row.title,
+        updatedAt: row.changed_at.toISOString(),
+        latestUpdate: row.latest_update ?? undefined,
+      })),
       generatedAt: new Date().toISOString(),
     };
   }
