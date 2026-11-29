@@ -51,6 +51,18 @@ export class ProjectService {
       result.rows.map((row: any) => getProject(row.project_id))
     );
   }
+  static async getProjectReviewCounts(userId: string) {
+    const { rows } = await pool.query(
+      `SELECT t.project_id, COUNT(*)::int AS review_count
+        FROM tasks t JOIN project_members m ON m.project_id = t.project_id
+        WHERE m.user_id = $1 AND t.status IN ('code_review', 'done')
+        GROUP BY t.project_id`,
+      [userId]
+    );
+    return new Map<string, number>(
+      rows.map((row) => [row.project_id, row.review_count])
+    );
+  }
   static async addMember(projectId: string, userId: string) {
     if (!(await getProject(projectId)))
       throw domainError('Project not found', 404);
