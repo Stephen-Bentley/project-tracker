@@ -55,7 +55,8 @@ const ProjectBoard: React.FC = () => {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [members, setMembers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
+  const [createLane, setCreateLane] = useState<TaskStatus>();
+  const [createdTask, setCreatedTask] = useState<Task>();
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
   const [assigneeFilter, setAssigneeFilter] = useState('all');
@@ -112,12 +113,18 @@ const ProjectBoard: React.FC = () => {
     assignedTo?: string,
     schedule?: TaskSchedule
   ) => {
-    if (!projectId) return;
+    if (!projectId || !createLane) return;
 
-    await createTask(projectId, title, description, assignedTo, schedule);
-    const updatedTasks = await getTasksByProject(projectId);
-    setTasks(updatedTasks.map(normalizeTask));
-    setShowModal(false);
+    const created = await createTask(
+      projectId,
+      title,
+      description,
+      assignedTo,
+      schedule,
+      createLane
+    );
+    setTasks((current) => [normalizeTask(created), ...current]);
+    setCreatedTask(created);
   };
 
   const onDragEnd = async (result: DropResult) => {
@@ -226,18 +233,18 @@ const ProjectBoard: React.FC = () => {
     : STATUSES.filter((status) => status !== 'completed');
 
   const query = search.trim().toLowerCase();
-  const filteredTasks = tasks.filter((task) => {
+  const matchesFilters = (task: Task) => {
     if (
       query &&
       !task.title.toLowerCase().includes(query) &&
       !task.description?.toLowerCase().includes(query)
-    ) {
+    )
       return false;
-    }
     if (assigneeFilter === 'unassigned') return !assignedUser(task);
     if (assigneeFilter === 'all') return true;
     return assignedUser(task)?._id === assigneeFilter;
-  });
+  };
+  const filteredTasks = tasks.filter(matchesFilters);
 
   const tasksByStatus = (status: TaskStatus) =>
     filteredTasks.filter((task) => task.status === status);
@@ -259,7 +266,7 @@ const ProjectBoard: React.FC = () => {
           <button
             className="add-task-button"
             disabled={movePending}
-            onClick={() => setShowModal(true)}
+            onClick={() => setCreateLane('todo')}
           >
             + Add task
           </button>
@@ -321,6 +328,23 @@ const ProjectBoard: React.FC = () => {
         </p>
       )}
 
+      {createdTask && (
+        <div className="board-create-notice" role="status">
+          Created {createdTask.title} in {STATUS_LABELS[createdTask.status]}.
+          {!matchesFilters(createdTask) && (
+            <button
+              className="task-cancel"
+              type="button"
+              onClick={() => {
+                setAssigneeFilter('all');
+                setSearch('');
+              }}
+            >
+              Clear filters to see the task
+            </button>
+          )}
+        </div>
+      )}
       <DragDropContext onDragEnd={onDragEnd}>
         <div
           ref={boardElement}
@@ -341,6 +365,20 @@ const ProjectBoard: React.FC = () => {
                       <span className="column-count">{statusTasks.length}</span>
                     </div>
 
+                    {status !== 'completed' && (
+                      <button
+                        type="button"
+                        className="task-cancel lane-add-task"
+                        disabled={movePending}
+                        onClick={() => setCreateLane(status)}
+                      >
+                        Add task
+                        <span className="sr-only">
+                          {' '}
+                          to {STATUS_LABELS[status]}
+                        </span>
+                      </button>
+                    )}
                     <div className="column-dropzone">
                       {statusTasks.map((task, index) => (
                         <Draggable
@@ -428,10 +466,11 @@ const ProjectBoard: React.FC = () => {
         </div>
       </DragDropContext>
 
-      {showModal && (
+      {createLane && (
         <CreateTaskModal
           members={members}
-          onClose={() => setShowModal(false)}
+          lane={STATUS_LABELS[createLane]}
+          onClose={() => setCreateLane(undefined)}
           onCreate={handleCreateTask}
         />
       )}
