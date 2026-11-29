@@ -2,13 +2,21 @@ import React, { useEffect, useState } from 'react';
 import api from '../api/api';
 import { apiAssetSource } from '../utils/avatar';
 
-interface Props {
-  src: string;
+type Props = (
+  { src: string; apiPath?: never } | { apiPath: string; src?: never }
+) & {
+  openable?: boolean;
   alt: string;
   className?: string;
-}
+};
 
-const SecureImage: React.FC<Props> = ({ src, alt, className }) => {
+const SecureImage: React.FC<Props> = ({
+  src,
+  apiPath,
+  alt,
+  className,
+  openable,
+}) => {
   const [imageSrc, setImageSrc] = useState<string>('');
   const [error, setError] = useState(false);
 
@@ -20,9 +28,12 @@ const SecureImage: React.FC<Props> = ({ src, alt, className }) => {
 
     const loadImage = async () => {
       try {
-        const response = await api.get(apiAssetSource(src) || src, {
-          responseType: 'blob',
-        });
+        const response = await api.get(
+          apiPath ?? (apiAssetSource(src) || src),
+          {
+            responseType: 'blob',
+          }
+        );
         if (isMounted) {
           objectUrl = URL.createObjectURL(response.data);
           setImageSrc(objectUrl);
@@ -42,7 +53,7 @@ const SecureImage: React.FC<Props> = ({ src, alt, className }) => {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [src]);
+  }, [apiPath, src]);
 
   if (error) {
     return (
@@ -80,7 +91,14 @@ const SecureImage: React.FC<Props> = ({ src, alt, className }) => {
     );
   }
 
-  return <img src={imageSrc} alt={alt} className={className} />;
+  const image = <img src={imageSrc} alt={alt} className={className} />;
+  return openable ? (
+    <a href={imageSrc} target="_blank" rel="noreferrer" title={alt}>
+      {image}
+    </a>
+  ) : (
+    image
+  );
 };
 
 export default SecureImage;
