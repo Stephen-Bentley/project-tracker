@@ -47,3 +47,33 @@
   color: var(--accent);
   font-weight: 700;
 }
+
+.projects-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.projects-create-form {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-top: 24px;
+  max-width: 560px;
+  padding: 20px;
+}
+
+.projects-create-form h2 {
+  margin: 0;
+}
+
+.project-card {
+  display: block;
+  text-decoration: none;
+}
+
+.project-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
