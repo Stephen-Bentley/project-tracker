@@ -52,7 +52,8 @@ const ProjectBoard: React.FC<{
   const [tasks, setTasks] = useState<Task[]>([]);
   const [members, setMembers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showModal, setShowModal] = useState(false);
+  const [createLane, setCreateLane] = useState<TaskStatus>();
+  const [createdTask, setCreatedTask] = useState<Task>();
   const [showCompleted, setShowCompleted] = useState(false);
   const [assigneeFilter, setAssigneeFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -245,7 +246,7 @@ const ProjectBoard: React.FC<{
           <button
             className="add-task-button"
             disabled={movePending || taskSavePending}
-            onClick={() => setShowModal(true)}
+            onClick={() => setCreateLane('todo')}
           >
             + Add task
           </button>
