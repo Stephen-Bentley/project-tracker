@@ -40,6 +40,14 @@ test('admins can delete and restore a project with its task history', async () =
     request(app).get('/api/dashboard').set('Authorization', memberHeader);
   const activeDashboard = await getDashboard();
   expect(activeDashboard.status).toBe(200);
+  expect(activeDashboard.body.projectOverview).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ projectId: project._id, inReview: 1 }),
+    ])
+  );
+  expect(activeDashboard.body.recentUpdates).toMatchObject([
+    { id: task._id, latestUpdate: 'Keep this comment' },
+  ]);
   expect(activeDashboard.body.readyForReview).toMatchObject([
     { taskId: task._id },
   ]);
@@ -82,6 +90,8 @@ test('admins can delete and restore a project with its task history', async () =
     readyForReview: [],
     overdueWork: [],
     recentProject: { id: otherProject._id },
+    projectOverview: [{ projectId: otherProject._id, lastTaskUpdate: null }],
+    recentUpdates: [],
   });
   await expect(
     TaskService.assertMemberForTask(task._id, member)
@@ -108,6 +118,14 @@ test('admins can delete and restore a project with its task history', async () =
   ]);
   expect(restoredDashboard.body.overdueWork).toMatchObject([
     { taskId: task._id },
+  ]);
+  expect(restoredDashboard.body.projectOverview).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ projectId: project._id, inReview: 1 }),
+    ])
+  );
+  expect(restoredDashboard.body.recentUpdates).toMatchObject([
+    { id: task._id, latestUpdate: 'Keep this comment' },
   ]);
   expect((await TaskService.getTask(task._id)).comments).toMatchObject([
     { body: 'Keep this comment' },
