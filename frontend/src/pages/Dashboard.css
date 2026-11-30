@@ -390,3 +390,22 @@
     width: 100%;
   }
 }
+
+.dashboard-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dashboard-metric {
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.dashboard-metric[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.dashboard-queue-empty {
+  margin-bottom: 22px;
+}

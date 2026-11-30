@@ -25,6 +25,15 @@ export interface DashboardData {
     repliesNeeded: number;
   };
   activeWork: DashboardTask[];
+  readyForReview?: Array<{
+    taskId: string;
+    projectId: string;
+    projectName: string;
+    title: string;
+    assignee: string | null;
+    updatedAt: string;
+  }>;
+  recentProject?: { id: string; name: string } | null;
   overdueWork?: Array<{
     taskId: string;
     projectId: string;

@@ -20,14 +20,33 @@ test('admins can delete and restore a project with its task history', async () =
     undefined,
     project._id,
     member,
-    'in_progress',
-    admin
+    'done',
+    admin,
+    { dueDate: '2000-01-01' }
   );
   await TaskService.addComment(task._id, 'Keep this comment', member);
+
+  const otherProject = (await ProjectService.createProject(
+    'Still active',
+    '',
+    member,
+    false
+  ))!;
 
   const endpoint = '/api/projects/' + project._id;
   const adminHeader = 'Bearer ' + signToken({ userId: admin, role: 'admin' });
   const memberHeader = 'Bearer ' + signToken({ userId: member, role: 'user' });
+  const getDashboard = () =>
+    request(app).get('/api/dashboard').set('Authorization', memberHeader);
+  const activeDashboard = await getDashboard();
+  expect(activeDashboard.status).toBe(200);
+  expect(activeDashboard.body.readyForReview).toMatchObject([
+    { taskId: task._id },
+  ]);
+  expect(activeDashboard.body.overdueWork).toMatchObject([
+    { taskId: task._id },
+  ]);
+
   expect(
     (await request(app).delete(endpoint).set('Authorization', memberHeader))
       .status
@@ -53,7 +72,17 @@ test('admins can delete and restore a project with its task history', async () =
         .set('Authorization', adminHeader)
     ).body
   ).toMatchObject([{ _id: project._id }]);
-  expect(await ProjectService.getProjectsByMember(member)).toEqual([]);
+  expect(await ProjectService.getProjectsByMember(member)).toMatchObject([
+    { _id: otherProject._id },
+  ]);
+  const deletedDashboard = await getDashboard();
+  expect(deletedDashboard.status).toBe(200);
+  expect(deletedDashboard.body).toMatchObject({
+    activeWork: [],
+    readyForReview: [],
+    overdueWork: [],
+    recentProject: { id: otherProject._id },
+  });
   await expect(
     TaskService.assertMemberForTask(task._id, member)
   ).rejects.toMatchObject({ status: 404 });
@@ -72,6 +101,14 @@ test('admins can delete and restore a project with its task history', async () =
   expect(restored.body.members).toEqual(
     expect.arrayContaining([expect.objectContaining({ _id: member })])
   );
+  const restoredDashboard = await getDashboard();
+  expect(restoredDashboard.status).toBe(200);
+  expect(restoredDashboard.body.readyForReview).toMatchObject([
+    { taskId: task._id },
+  ]);
+  expect(restoredDashboard.body.overdueWork).toMatchObject([
+    { taskId: task._id },
+  ]);
   expect((await TaskService.getTask(task._id)).comments).toMatchObject([
     { body: 'Keep this comment' },
   ]);

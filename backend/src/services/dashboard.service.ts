@@ -2,14 +2,14 @@ import { pool } from '../config/db';
 import { ProjectService } from './project.service';
 import { TaskService, TaskStatus } from './task.service';
 
-const terminal: TaskStatus[] = ['completed', 'done'];
+const terminal: TaskStatus[] = ['completed'];
 const active: TaskStatus[] = ['todo', 'in_progress', 'code_review'];
 const labels: Record<TaskStatus, string> = {
   todo: 'To do',
   in_progress: 'In progress',
   code_review: 'Code review',
   completed: 'Completed',
-  done: 'Completed',
+  done: 'Code review',
 };
 
 export class DashboardService {
@@ -28,13 +28,15 @@ export class DashboardService {
       return {
         summary: { waitingOnMe: 0, blocked: 0, inReview: 0, repliesNeeded: 0 },
         activeWork: [],
+        readyForReview: [],
+        recentProject: null,
         todaysFocus: [],
         watchList: [],
         overdueWork: [],
         recentUpdates: [],
         generatedAt: new Date().toISOString(),
       };
-    const [rows, overdue] = await Promise.all([
+    const [rows, overdue, review, recentProject] = await Promise.all([
       pool.query(
         `SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id
           WHERE p.deleted_at IS NULL AND t.project_id = ANY($1::varchar[]) AND t.assigned_to = $2
@@ -49,9 +51,29 @@ export class DashboardService {
       }>(
         `SELECT t.id, t.title, t.project_id, to_char(t.due_date, 'YYYY-MM-DD') AS due_date
          FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.deleted_at IS NULL AND t.project_id = ANY($1::varchar[])
-           AND due_date < $2::date AND status NOT IN ('completed', 'done')
+           AND t.due_date < $2::date AND t.status <> 'completed'
          ORDER BY t.due_date, t.id`,
         [ids, today]
+      ),
+      pool.query<{
+        id: string;
+        title: string;
+        project_id: string;
+        assignee: string | null;
+        updated_at: Date;
+      }>(
+        `SELECT t.id, t.title, t.project_id, u.name AS assignee, t.updated_at
+          FROM tasks t JOIN projects p ON p.id = t.project_id
+          LEFT JOIN users u ON u.id = t.assigned_to
+          WHERE p.deleted_at IS NULL AND t.project_id = ANY($1::varchar[]) AND t.status IN ('code_review', 'done')
+          ORDER BY t.updated_at DESC, t.id`,
+        [ids]
+      ),
+      pool.query<{ id: string; name: string }>(
+        `SELECT p.id, p.name FROM projects p LEFT JOIN tasks t ON p.id = t.project_id
+          WHERE p.deleted_at IS NULL AND p.id = ANY($1::varchar[]) GROUP BY p.id
+          ORDER BY GREATEST(p.updated_at, MAX(t.updated_at)) DESC, p.id LIMIT 1`,
+        [ids]
       ),
     ]);
     const hydrated = await Promise.all(
@@ -82,21 +104,22 @@ export class DashboardService {
           latestComment && latestComment.author?._id !== userId
         );
         const blocked = Boolean(text?.toLowerCase().includes('blocked'));
-        const inReview = task.status === 'code_review';
+        const status = task.status === 'done' ? 'code_review' : task.status;
+        const inReview = status === 'code_review';
         return {
           id: task._id,
           taskId: task._id,
           projectId: task.project,
           projectName: names.get(task.project) || '',
           title: task.title,
-          status: task.status,
+          status,
           updatedAt: new Date(task.updatedAt).toISOString(),
           latestUpdate: text,
           latestUpdateAt: latest?.createdAt,
           latestUpdateAuthor: (latest?.author || latest?.actor)?.name,
           waitingOnMe:
-            active.includes(task.status as TaskStatus) &&
-            (task.status === 'todo' || repliesNeeded || inReview || blocked),
+            active.includes(status as TaskStatus) &&
+            (status === 'todo' || repliesNeeded || inReview || blocked),
           blocked,
           inReview,
           repliesNeeded,
@@ -122,6 +145,15 @@ export class DashboardService {
         repliesNeeded: repliesNeeded.length,
       },
       activeWork: tasks,
+      readyForReview: review.rows.map((task) => ({
+        taskId: task.id,
+        projectId: task.project_id,
+        projectName: names.get(task.project_id) || '',
+        title: task.title,
+        assignee: task.assignee,
+        updatedAt: new Date(task.updated_at).toISOString(),
+      })),
+      recentProject: recentProject.rows[0] ?? null,
       overdueWork: overdue.rows.map((task) => ({
         taskId: task.id,
         projectId: task.project_id,
