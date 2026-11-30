@@ -21,8 +21,19 @@ export const createProject = async (req: AuthRequest, res: Response) => {
 };
 
 export const getMyProjects = async (req: AuthRequest, res: Response) => {
-  const projects = await ProjectService.getProjectsByMember(req.user!.userId);
-  res.json(projects);
+  const userId = req.user!.userId;
+  const [projects, counts] = await Promise.all([
+    ProjectService.getProjectsByMember(userId),
+    ProjectService.getProjectReviewCounts(userId),
+  ]);
+  res.json(
+    projects
+      .filter((project) => project !== undefined)
+      .map((project) => ({
+        ...project,
+        reviewCount: counts.get(project._id) ?? 0,
+      }))
+  );
 };
 
 export const addUserToProject = async (req: AuthRequest, res: Response) => {

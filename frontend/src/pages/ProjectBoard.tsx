@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { avatarSource } from '../utils/avatar';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   DragDropContext,
   Droppable,
@@ -16,17 +16,9 @@ import {
 } from '../types/task';
 import { formatCalendarDate } from '../utils/calendarDate';
 import { User } from '../types/index';
-import {
-  getTasksByProject,
-  createTask,
-  moveBoardTask,
-  updateTaskDetails,
-  uploadTaskImages,
-  addTaskComment,
-} from '../api/tasks';
+import { getTasksByProject, createTask, moveBoardTask } from '../api/tasks';
 import { getProjectById } from '../api/projects';
 import CreateTaskModal from '../components/CreateTaskModal';
-import TaskDetailsModal from '../components/TaskDetailsModal';
 import './ProjectBoard.css';
 
 const STATUSES: TaskStatus[] = [
@@ -47,7 +39,13 @@ const STATUS_LABELS: Record<TaskStatus, string> = {
 const normalizeTask = (task: Task): Task =>
   task.status === 'done' ? { ...task, status: 'code_review' } : task;
 
-const ProjectBoard: React.FC = () => {
+const ProjectBoard: React.FC<{
+  updatedTask?: Task;
+  updatedBoard?: { projectId: string; tasks: Task[] };
+  taskSavePending?: boolean;
+}> = ({ updatedTask, updatedBoard, taskSavePending }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
   const { projectId } = useParams<{ projectId: string }>();
 
   const [ProjectName, setProjectName] = useState('');
@@ -55,8 +53,8 @@ const ProjectBoard: React.FC = () => {
   const [members, setMembers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [unavailable, setUnavailable] = useState(false);
-  const [showModal, setShowModal] = useState(false);
-  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [createLane, setCreateLane] = useState<TaskStatus>();
+  const [createdTask, setCreatedTask] = useState<Task>();
   const [showCompleted, setShowCompleted] = useState(false);
   const [assigneeFilter, setAssigneeFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -93,14 +91,15 @@ const ProjectBoard: React.FC = () => {
           getTasksByProject(projectId),
           getProjectById(projectId),
         ]);
+        if (currentProject.current !== projectId) return;
         setProjectName(projectData.name);
         setTasks(tasksData.map(normalizeTask));
         setMembers(projectData.members);
       } catch (err) {
         console.error(err);
-        setUnavailable(true);
+        if (currentProject.current === projectId) setUnavailable(true);
       } finally {
-        setLoading(false);
+        if (currentProject.current === projectId) setLoading(false);
       }
     };
 
@@ -113,17 +112,23 @@ const ProjectBoard: React.FC = () => {
     assignedTo?: string,
     schedule?: TaskSchedule
   ) => {
-    if (!projectId) return;
+    if (!projectId || !createLane) return;
 
-    await createTask(projectId, title, description, assignedTo, schedule);
-    const updatedTasks = await getTasksByProject(projectId);
-    setTasks(updatedTasks.map(normalizeTask));
-    setShowModal(false);
+    const created = await createTask(
+      projectId,
+      title,
+      description,
+      assignedTo,
+      schedule,
+      createLane
+    );
+    setTasks((current) => [normalizeTask(created), ...current]);
+    setCreatedTask(created);
   };
 
   const onDragEnd = async (result: DropResult) => {
     const { destination, source, draggableId } = result;
-    if (!destination || moving.current) return;
+    if (!destination || moving.current || taskSavePending) return;
     if (
       destination.droppableId === source.droppableId &&
       destination.index === source.index
@@ -166,46 +171,28 @@ const ProjectBoard: React.FC = () => {
     }
   };
 
-  const refreshTasks = async () => {
-    if (!projectId) return;
-    const updatedTasks = await getTasksByProject(projectId);
-    setTasks(updatedTasks.map(normalizeTask));
-    setSelectedTask((current) =>
-      current
-        ? updatedTasks.find((task) => task._id === current._id) || null
-        : null
-    );
-  };
+  useEffect(() => {
+    if (updatedBoard && updatedBoard.projectId === currentProject.current) {
+      setTasks(updatedBoard.tasks.map(normalizeTask));
+    } else if (updatedTask) {
+      setTasks((current) => {
+        const previous = current.find((task) => task._id === updatedTask._id);
+        if (!previous) return current;
+        const task = normalizeTask(updatedTask);
+        if (previous.status !== task.status) {
+          return [task, ...current.filter((item) => item._id !== task._id)];
+        }
+        return current.map((item) => (item._id === task._id ? task : item));
+      });
+    }
+  }, [updatedTask, updatedBoard]);
 
-  const saveTaskDetails = async (
-    title: string,
-    description: string,
-    assignedTo: string,
-    status: TaskStatus,
-    schedule: TaskSchedule
-  ) => {
-    if (!selectedTask) return;
-    await updateTaskDetails(
-      selectedTask._id,
-      title,
-      description,
-      assignedTo,
-      status,
-      schedule
-    );
-    await refreshTasks();
-  };
-
-  const addTaskImages = async (files: File[]) => {
-    if (!selectedTask) return;
-    await uploadTaskImages(selectedTask._id, files);
-    await refreshTasks();
-  };
-
-  const addComment = async (body: string) => {
-    if (!selectedTask) return;
-    await addTaskComment(selectedTask._id, body);
-    await refreshTasks();
+  const openTask = (taskId: string, target: HTMLElement) => {
+    if (moving.current || taskSavePending) return;
+    target.focus({ preventScroll: true });
+    navigate('/projects/' + projectId + '/task/' + taskId, {
+      state: { taskOpener: location },
+    });
   };
 
   const assignedUser = (task: Task) => {
@@ -227,18 +214,18 @@ const ProjectBoard: React.FC = () => {
     : STATUSES.filter((status) => status !== 'completed');
 
   const query = search.trim().toLowerCase();
-  const filteredTasks = tasks.filter((task) => {
+  const matchesFilters = (task: Task) => {
     if (
       query &&
       !task.title.toLowerCase().includes(query) &&
       !task.description?.toLowerCase().includes(query)
-    ) {
+    )
       return false;
-    }
     if (assigneeFilter === 'unassigned') return !assignedUser(task);
     if (assigneeFilter === 'all') return true;
     return assignedUser(task)?._id === assigneeFilter;
-  });
+  };
+  const filteredTasks = tasks.filter(matchesFilters);
 
   const tasksByStatus = (status: TaskStatus) =>
     filteredTasks.filter((task) => task.status === status);
@@ -262,13 +249,15 @@ const ProjectBoard: React.FC = () => {
       <div className="board-toolbar">
         <div>
           <p className="board-eyebrow">{ProjectName}</p>
-          <h1 className="board-title">Project Board</h1>
+          <h1 className="board-title" id="board-title" tabIndex={-1}>
+            Project Board
+          </h1>
         </div>
         <div className="board-actions">
           <button
             className="add-task-button"
-            disabled={movePending}
-            onClick={() => setShowModal(true)}
+            disabled={movePending || taskSavePending}
+            onClick={() => setCreateLane('todo')}
           >
             + Add task
           </button>
@@ -330,6 +319,23 @@ const ProjectBoard: React.FC = () => {
         </p>
       )}
 
+      {createdTask && (
+        <div className="board-create-notice" role="status">
+          Created {createdTask.title} in {STATUS_LABELS[createdTask.status]}.
+          {!matchesFilters(createdTask) && (
+            <button
+              className="task-cancel"
+              type="button"
+              onClick={() => {
+                setAssigneeFilter('all');
+                setSearch('');
+              }}
+            >
+              Clear filters to see the task
+            </button>
+          )}
+        </div>
+      )}
       <DragDropContext onDragEnd={onDragEnd}>
         <div
           ref={boardElement}
@@ -350,13 +356,27 @@ const ProjectBoard: React.FC = () => {
                       <span className="column-count">{statusTasks.length}</span>
                     </div>
 
+                    {status !== 'completed' && (
+                      <button
+                        type="button"
+                        className="task-cancel lane-add-task"
+                        disabled={movePending}
+                        onClick={() => setCreateLane(status)}
+                      >
+                        Add task
+                        <span className="sr-only">
+                          {' '}
+                          to {STATUS_LABELS[status]}
+                        </span>
+                      </button>
+                    )}
                     <div className="column-dropzone">
                       {statusTasks.map((task, index) => (
                         <Draggable
                           key={task._id}
                           draggableId={task._id}
                           index={index}
-                          isDragDisabled={movePending}
+                          isDragDisabled={movePending || taskSavePending}
                         >
                           {(provided) => (
                             <div
@@ -367,9 +387,22 @@ const ProjectBoard: React.FC = () => {
                                 ...provided.draggableProps.style,
                               }}
                               className="task-card"
+
                               data-task-id={task._id}
-                              onClick={() => {
-                                if (!moving.current) setSelectedTask(task);
+                              id={`board-task-${task._id}`}
+                              onClick={(event) => {
+                                if (!moving.current)
+                                  openTask(task._id, event.currentTarget);
+                              }}
+                              onKeyDown={(event) => {
+                                if (
+                                  !moving.current &&
+                                  !taskSavePending &&
+                                  event.key === 'Enter' &&
+                                  event.target === event.currentTarget
+                                ) {
+                                  openTask(task._id, event.currentTarget);
+                                }
                               }}
                             >
                               <h4 className="task-title">{task.title}</h4>
@@ -437,21 +470,12 @@ const ProjectBoard: React.FC = () => {
         </div>
       </DragDropContext>
 
-      {showModal && (
+      {createLane && (
         <CreateTaskModal
           members={members}
-          onClose={() => setShowModal(false)}
+          lane={STATUS_LABELS[createLane]}
+          onClose={() => setCreateLane(undefined)}
           onCreate={handleCreateTask}
-        />
-      )}
-      {selectedTask && (
-        <TaskDetailsModal
-          task={selectedTask}
-          members={members}
-          onClose={() => setSelectedTask(null)}
-          onSave={saveTaskDetails}
-          onUpload={addTaskImages}
-          onComment={addComment}
         />
       )}
     </main>
