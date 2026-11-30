@@ -157,3 +157,32 @@ test('omits both scheduling fields when an existing ticket edit leaves them unch
     )
   );
 });
+
+test('keeps a draft when discussion refreshes and opens HTTP links', () => {
+  const props = {
+    members: [currentUser],
+    onSave: vi.fn(),
+    onUpload: vi.fn(),
+    onComment: vi.fn(),
+  };
+  const { rerender } = render(<TaskDetailsModal {...props} task={task} />);
+  fireEvent.change(screen.getByLabelText('Heading'), {
+    target: { value: 'Draft title' },
+  });
+  const body = 'Review https://example.test/pull/5. javascript:alert(1)';
+  rerender(
+    <TaskDetailsModal
+      {...props}
+      task={{
+        ...task,
+        assignedTo: { ...currentUser },
+        comments: [{ ...task.comments[0], body }],
+      }}
+    />
+  );
+  expect(screen.getByLabelText('Heading')).toHaveValue('Draft title');
+  expect(
+    screen.getByRole('link', { name: 'https://example.test/pull/5' })
+  ).toHaveAttribute('href', 'https://example.test/pull/5');
+  expect(screen.getAllByRole('link')).toHaveLength(1);
+});

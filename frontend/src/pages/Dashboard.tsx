@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { logoutSession } from '../api/session';
 import { getDashboard } from '../api/dashboard';
 import { DashboardData, DashboardTask } from '../types/dashboard';
 import { formatCalendarDate } from '../utils/calendarDate';
+import { Task } from '../types/task';
 import './Dashboard.css';
 
 type Filter =
@@ -29,7 +30,8 @@ const formatRelativeTime = (value: string) => {
   return `${Math.round(hours / 24)}d ago`;
 };
 
-const Dashboard: React.FC = () => {
+const Dashboard: React.FC<{ updatedTask?: Task }> = ({ updatedTask }) => {
+  const location = useLocation();
   const navigate = useNavigate();
   const role = localStorage.getItem('role');
   const [data, setData] = useState<DashboardData | null>(null);
@@ -54,8 +56,8 @@ const Dashboard: React.FC = () => {
   };
 
   useEffect(() => {
-    void loadDashboard();
-  }, []);
+    void loadDashboard(Boolean(updatedTask));
+  }, [updatedTask]);
 
   const visibleTasks = useMemo(() => {
     if (!data) return [];
@@ -83,7 +85,9 @@ const Dashboard: React.FC = () => {
 
   const openTask = (task: { taskId?: string; projectId: string }) => {
     if (task.taskId) {
-      navigate(`/projects/${task.projectId}/task/${task.taskId}`);
+      navigate(`/projects/${task.projectId}/task/${task.taskId}`, {
+        state: { taskOpener: location },
+      });
     } else {
       navigate(`/projects/${task.projectId}`);
     }
