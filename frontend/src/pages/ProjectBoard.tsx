@@ -61,6 +61,7 @@ const ProjectBoard: React.FC<{
   const [moveError, setMoveError] = useState('');
   const moving = useRef(false);
   const currentProject = useRef(projectId);
+  const completedToggle = useRef<HTMLButtonElement>(null);
   const boardElement = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef<string | null>(null);
   currentProject.current = projectId;
@@ -70,9 +71,10 @@ const ProjectBoard: React.FC<{
     if (document.activeElement === document.body) {
       const cards =
         boardElement.current?.querySelectorAll<HTMLElement>('[data-task-id]');
-      Array.from(cards ?? [])
-        .find((card) => card.dataset.taskId === restoreFocus.current)
-        ?.focus();
+      const card = Array.from(cards ?? []).find(
+        (item) => item.dataset.taskId === restoreFocus.current
+      );
+      (card ?? completedToggle.current)?.focus();
     }
     restoreFocus.current = null;
   }, [movePending]);
@@ -135,11 +137,26 @@ const ProjectBoard: React.FC<{
     const newStatus = destination.droppableId as TaskStatus;
     const task = tasks.find((candidate) => candidate._id === draggableId);
     if (!task) return;
-    const beforeMove = tasks;
     const targetTasks = tasksByStatus(newStatus).filter(
       (candidate) => candidate._id !== draggableId
     );
-    const beforeTaskId = targetTasks[destination.index]?._id ?? null;
+    await moveTask(
+      task,
+      newStatus,
+      targetTasks[destination.index]?._id ?? null,
+      result.mode === 'SNAP'
+    );
+  };
+
+  const moveTask = async (
+    task: Task,
+    newStatus: TaskStatus,
+    beforeTaskId: string | null,
+    keepFocus: boolean
+  ) => {
+    if (moving.current) return;
+    const draggableId = task._id;
+    const beforeMove = tasks;
     const next = tasks.filter((candidate) => candidate._id !== draggableId);
     const insertAt = beforeTaskId
       ? next.findIndex((candidate) => candidate._id === beforeTaskId)
@@ -160,7 +177,7 @@ const ProjectBoard: React.FC<{
         );
       }
     } finally {
-      if (result.mode === 'SNAP' && currentProject.current === projectId) {
+      if (keepFocus && currentProject.current === projectId) {
         restoreFocus.current = draggableId;
       }
       moving.current = false;
@@ -206,9 +223,7 @@ const ProjectBoard: React.FC<{
       .slice(0, 2)
       .toUpperCase();
 
-  const visibleStatuses = showCompleted
-    ? STATUSES
-    : STATUSES.filter((status) => status !== 'completed');
+  const activeStatuses = STATUSES.filter((status) => status !== 'completed');
 
   const query = search.trim().toLowerCase();
   const matchesFilters = (task: Task) => {
@@ -228,8 +243,151 @@ const ProjectBoard: React.FC<{
     filteredTasks.filter((task) => task.status === status);
 
   const hasNoMatches =
-    (query !== '' || assigneeFilter !== 'all') &&
-    !filteredTasks.some((task) => visibleStatuses.includes(task.status));
+    (query !== '' || assigneeFilter !== 'all') && filteredTasks.length === 0;
+
+  const renderColumn = (status: TaskStatus) => {
+    const statusTasks = tasksByStatus(status);
+    return (
+      <Droppable droppableId={status} key={status}>
+        {(provided) => (
+          <div
+            ref={provided.innerRef}
+            {...provided.droppableProps}
+            className={`board-column board-column--${status}`}
+          >
+            <div className="column-header">
+              <h3 className="column-title">{STATUS_LABELS[status]}</h3>
+              <span className="column-count">{statusTasks.length}</span>
+            </div>
+
+            {status !== 'completed' && (
+              <button
+                type="button"
+                className="task-cancel lane-add-task"
+                disabled={movePending || taskSavePending}
+                onClick={() => setCreateLane(status)}
+              >
+                Add task
+                <span className="sr-only"> to {STATUS_LABELS[status]}</span>
+              </button>
+            )}
+            <div className="column-dropzone">
+              {statusTasks.map((task, index) => (
+                <Draggable
+                  key={task._id}
+                  draggableId={task._id}
+                  index={index}
+                  isDragDisabled={movePending || taskSavePending}
+                >
+                  {(provided) => (
+                    <div
+                      ref={provided.innerRef}
+                      {...provided.draggableProps}
+                      {...provided.dragHandleProps}
+                      style={{
+                        ...provided.draggableProps.style,
+                      }}
+                      className="task-card"
+                      data-task-id={task._id}
+                      id={`board-task-${task._id}`}
+                      onClick={(event) => {
+                        if (!moving.current)
+                          openTask(task._id, event.currentTarget);
+                      }}
+                      onKeyDown={(event) => {
+                        if (
+                          !moving.current &&
+                          !taskSavePending &&
+                          event.key === 'Enter' &&
+                          event.target === event.currentTarget
+                        ) {
+                          openTask(task._id, event.currentTarget);
+                        }
+                      }}
+                    >
+                      <h4 className="task-title">{task.title}</h4>
+                      {task.description && (
+                        <p className="task-description">{task.description}</p>
+                      )}
+                      {(task.priority || task.dueDate) && (
+                        <div className="task-card-schedule">
+                          {task.priority && (
+                            <span>
+                              {taskPriorityLabels[task.priority]} priority
+                            </span>
+                          )}
+                          {task.dueDate && (
+                            <time dateTime={task.dueDate}>
+                              Due {formatCalendarDate(task.dueDate)}
+                            </time>
+                          )}
+                        </div>
+                      )}
+
+                      <label
+                        className="task-move-menu"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <span className="sr-only">
+                          Move {task.title} to another status
+                        </span>
+                        <select
+                          value=""
+                          disabled={movePending || taskSavePending}
+                          onChange={(event) => {
+                            const nextStatus = event.target.value as TaskStatus;
+                            if (nextStatus)
+                              void moveTask(task, nextStatus, null, true);
+                          }}
+                        >
+                          <option value="" disabled>
+                            Move to...
+                          </option>
+                          {STATUSES.filter((lane) => lane !== status).map(
+                            (lane) => (
+                              <option key={lane} value={lane}>
+                                {STATUS_LABELS[lane]}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </label>
+                      <div
+                        className="task-person"
+                        title={
+                          assignedUser(task)
+                            ? `Assigned to ${assignedUser(task)?.name}`
+                            : 'Unassigned'
+                        }
+                      >
+                        <div className="task-avatar">
+                          {assignedUser(task)?.avatarUrl ? (
+                            <img
+                              src={avatarSource(assignedUser(task)?.avatarUrl)}
+                              alt=""
+                            />
+                          ) : assignedUser(task) ? (
+                            initials(assignedUser(task)?.name || '')
+                          ) : (
+                            '—'
+                          )}
+                        </div>
+                        <span>{assignedUser(task)?.name || 'Unassigned'}</span>
+                      </div>
+                    </div>
+                  )}
+                </Draggable>
+              ))}
+              {statusTasks.length === 0 && (
+                <div className="empty-column">Drop tasks here</div>
+              )}
+              {provided.placeholder}
+            </div>
+          </div>
+        )}
+      </Droppable>
+    );
+  };
 
   if (loading) return <p style={{ padding: 24 }}>Loading board...</p>;
 
@@ -237,9 +395,8 @@ const ProjectBoard: React.FC<{
     <main className="board-page">
       <div className="board-toolbar">
         <div>
-          <p className="board-eyebrow">{ProjectName}</p>
           <h1 className="board-title" id="board-title" tabIndex={-1}>
-            Project Board
+            {ProjectName}
           </h1>
         </div>
         <div className="board-actions">
@@ -287,14 +444,6 @@ const ProjectBoard: React.FC<{
             ))}
           </select>
         </label>
-        <label className="completed-filter">
-          <input
-            type="checkbox"
-            checked={showCompleted}
-            onChange={(event) => setShowCompleted(event.target.checked)}
-          />
-          Show completed
-        </label>
       </div>
 
       {hasNoMatches && (
@@ -326,136 +475,23 @@ const ProjectBoard: React.FC<{
         </div>
       )}
       <DragDropContext onDragEnd={onDragEnd}>
-        <div
-          ref={boardElement}
-          className={`board board--${visibleStatuses.length}`}
-        >
-          {visibleStatuses.map((status) => {
-            const statusTasks = tasksByStatus(status);
-            return (
-              <Droppable droppableId={status} key={status}>
-                {(provided) => (
-                  <div
-                    ref={provided.innerRef}
-                    {...provided.droppableProps}
-                    className={`board-column board-column--${status}`}
-                  >
-                    <div className="column-header">
-                      <h3 className="column-title">{STATUS_LABELS[status]}</h3>
-                      <span className="column-count">{statusTasks.length}</span>
-                    </div>
-
-                    {status !== 'completed' && (
-                      <button
-                        type="button"
-                        className="task-cancel lane-add-task"
-                        disabled={movePending || taskSavePending}
-                        onClick={() => setCreateLane(status)}
-                      >
-                        Add task
-                        <span className="sr-only">
-                          {' '}
-                          to {STATUS_LABELS[status]}
-                        </span>
-                      </button>
-                    )}
-                    <div className="column-dropzone">
-                      {statusTasks.map((task, index) => (
-                        <Draggable
-                          key={task._id}
-                          draggableId={task._id}
-                          index={index}
-                          isDragDisabled={movePending || taskSavePending}
-                        >
-                          {(provided) => (
-                            <div
-                              ref={provided.innerRef}
-                              {...provided.draggableProps}
-                              {...provided.dragHandleProps}
-                              style={{
-                                ...provided.draggableProps.style,
-                              }}
-                              className="task-card"
-
-                              data-task-id={task._id}
-                              id={`board-task-${task._id}`}
-                              onClick={(event) => {
-                                if (!moving.current)
-                                  openTask(task._id, event.currentTarget);
-                              }}
-                              onKeyDown={(event) => {
-                                if (
-                                  !moving.current &&
-                                  !taskSavePending &&
-                                  event.key === 'Enter' &&
-                                  event.target === event.currentTarget
-                                ) {
-                                  openTask(task._id, event.currentTarget);
-                                }
-                              }}
-                            >
-                              <h4 className="task-title">{task.title}</h4>
-                              {task.description && (
-                                <p className="task-description">
-                                  {task.description}
-                                </p>
-                              )}
-                              {(task.priority || task.dueDate) && (
-                                <div className="task-card-schedule">
-                                  {task.priority && (
-                                    <span>
-                                      {taskPriorityLabels[task.priority]}{' '}
-                                      priority
-                                    </span>
-                                  )}
-                                  {task.dueDate && (
-                                    <time dateTime={task.dueDate}>
-                                      Due {formatCalendarDate(task.dueDate)}
-                                    </time>
-                                  )}
-                                </div>
-                              )}
-
-                              <div
-                                className="task-person"
-                                title={
-                                  assignedUser(task)
-                                    ? `Assigned to ${assignedUser(task)?.name}`
-                                    : 'Unassigned'
-                                }
-                              >
-                                <div className="task-avatar">
-                                  {assignedUser(task)?.avatarUrl ? (
-                                    <img
-                                      src={avatarSource(
-                                        assignedUser(task)?.avatarUrl
-                                      )}
-                                      alt=""
-                                    />
-                                  ) : assignedUser(task) ? (
-                                    initials(assignedUser(task)?.name || '')
-                                  ) : (
-                                    '—'
-                                  )}
-                                </div>
-                                <span>
-                                  {assignedUser(task)?.name || 'Unassigned'}
-                                </span>
-                              </div>
-                            </div>
-                          )}
-                        </Draggable>
-                      ))}
-                      {statusTasks.length === 0 && (
-                        <div className="empty-column">Drop tasks here</div>
-                      )}
-                      {provided.placeholder}
-                    </div>
-                  </div>
-                )}
-              </Droppable>
-            );
-          })}
+        <div ref={boardElement}>
+          <div className="board">{activeStatuses.map(renderColumn)}</div>
+          <section className="completed-lane" aria-label="Completed tasks">
+            <button
+              type="button"
+              className="task-cancel"
+              ref={completedToggle}
+              aria-expanded={showCompleted}
+              aria-controls="completed-tasks"
+              onClick={() => setShowCompleted((open) => !open)}
+            >
+              Completed ({tasksByStatus('completed').length})
+            </button>
+            <div id="completed-tasks" hidden={!showCompleted}>
+              {showCompleted && renderColumn('completed')}
+            </div>
+          </section>
         </div>
       </DragDropContext>
 
