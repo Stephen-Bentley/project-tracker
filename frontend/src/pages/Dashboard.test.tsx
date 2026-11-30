@@ -112,3 +112,34 @@ test('shows unassigned work when Ready for review is selected', async () => {
     screen.getByRole('button', { name: /Payments.*Review handoff.*Unassigned/ })
   ).toBeInTheDocument();
 });
+
+test('shows links for project overview and recent activity when my queue is empty', async () => {
+  const task = dashboardData.activeWork[0];
+  vi.mocked(getDashboard).mockResolvedValue({
+    ...dashboardData,
+    activeWork: [],
+    projectOverview: [
+      {
+        projectId: 'project-1',
+        projectName: 'Payments',
+        todo: 1,
+        inProgress: 0,
+        inReview: 1,
+        lastTaskUpdate: null,
+      },
+    ],
+    recentUpdates: [task],
+  });
+  render(
+    <MemoryRouter>
+      <Dashboard />
+    </MemoryRouter>
+  );
+  const project = await screen.findByRole('link', {
+    name: /Payments.*No task activity/,
+  });
+  expect(project).toHaveAttribute('href', '/projects/project-1');
+  expect(
+    screen.getByRole('button', { name: /Can you check this/ })
+  ).toBeInTheDocument();
+});
