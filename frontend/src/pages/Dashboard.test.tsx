@@ -84,3 +84,31 @@ test('surfaces overdue tickets contributed by the project queue', async () => {
     screen.getByRole('button', { name: /Check expired invoice/ })
   ).toBeInTheDocument();
 });
+
+test('shows unassigned work when Ready for review is selected', async () => {
+  vi.mocked(getDashboard).mockResolvedValue({
+    ...dashboardData,
+    activeWork: [],
+    readyForReview: [
+      {
+        taskId: 'review-1',
+        projectId: 'project-1',
+        projectName: 'Payments',
+        title: 'Review handoff',
+        assignee: null,
+        updatedAt: new Date().toISOString(),
+      },
+    ],
+  });
+  render(
+    <MemoryRouter>
+      <Dashboard />
+    </MemoryRouter>
+  );
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Ready for review/ })
+  );
+  expect(
+    screen.getByRole('button', { name: /Payments.*Review handoff.*Unassigned/ })
+  ).toBeInTheDocument();
+});
