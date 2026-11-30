@@ -209,3 +209,28 @@
     overflow-x: auto;
   }
 }
+
+.admin-project-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.admin-project-confirm p {
+  flex-basis: 100%;
+}
+
+.admin-project-danger {
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  padding: 6px 10px;
+}
+
+.admin-project-danger:hover {
+  border-color: #dc2626;
+}

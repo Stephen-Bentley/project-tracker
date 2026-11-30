@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS projects (
   description TEXT,
   created_by VARCHAR(24) NOT NULL REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL,
-  updated_at TIMESTAMPTZ NOT NULL
+  updated_at TIMESTAMPTZ NOT NULL,
+  deleted_at TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS project_members (

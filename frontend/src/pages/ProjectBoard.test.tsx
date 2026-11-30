@@ -81,7 +81,7 @@ test('searches titles and descriptions, combines with filters and clears without
   const assignee = screen.getByRole('combobox', { name: 'Assignee' });
   fireEvent.change(assignee, { target: { value: beth._id } });
   expect(screen.queryByText('Release notes')).not.toBeInTheDocument();
-  const completed = screen.getByRole('checkbox', { name: 'Show completed' });
+  const completed = screen.getByRole('button', { name: 'Completed (1)' });
   fireEvent.click(completed);
   expect(screen.getByText('Archived report')).toBeInTheDocument();
 
@@ -92,7 +92,7 @@ test('searches titles and descriptions, combines with filters and clears without
   fireEvent.click(clear);
   expect(search).toHaveValue('');
   expect(assignee).toHaveValue(beth._id);
-  expect(completed).toBeChecked();
+  expect(completed).toHaveAttribute('aria-expanded', 'true');
   expect(screen.getByText('Other work')).toBeInTheDocument();
   expect(screen.getByText('Archived report')).toBeInTheDocument();
   expect(
