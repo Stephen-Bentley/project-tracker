@@ -5,4 +5,5 @@ export interface Project {
   name: string;
   description?: string;
   members: User[];
+  reviewCount?: number;
 }

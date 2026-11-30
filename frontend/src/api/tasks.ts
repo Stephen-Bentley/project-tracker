@@ -27,13 +27,15 @@ export const createTask = async (
   title: string,
   description?: string,
   assignedTo?: string,
-  schedule: TaskSchedule = {}
-) => {
-  const res = await api.post('/tasks', {
+  schedule: TaskSchedule = {},
+  status: TaskStatus = 'todo'
+): Promise<Task> => {
+  const res = await api.post<Task>('/tasks', {
     projectId,
     title,
     description,
     assignedTo: assignedTo || null,
+    status,
     ...schedule,
   });
 
