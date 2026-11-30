@@ -32,20 +32,25 @@ const taskRow = async (id: string, db: Queryable = pool) => {
   );
   const row: any = result.rows[0];
   if (!row) return undefined;
-  const [comments, activities, images] = await Promise.all([
+  const getComments = () =>
     db.query(
       `SELECT tc.id, tc.body, tc.created_at, row_to_json(u.*) AS author FROM task_comments tc JOIN users u ON u.id=tc.author_id WHERE tc.task_id=$1 ORDER BY tc.created_at`,
       [id]
-    ),
+    );
+  const getActivities = () =>
     db.query(
       `SELECT ta.id, ta.type, ta.message, ta.created_at, row_to_json(u.*) AS actor FROM task_activities ta JOIN users u ON u.id=ta.actor_id WHERE ta.task_id=$1 ORDER BY ta.created_at`,
       [id]
-    ),
+    );
+  const getImages = () =>
     db.query(
       'SELECT id, filename, content_type, uploaded_at FROM task_images WHERE task_id=$1 ORDER BY uploaded_at',
       [id]
-    ),
-  ]);
+    );
+  const [comments, activities, images] =
+    db === pool
+      ? await Promise.all([getComments(), getActivities(), getImages()])
+      : [await getComments(), await getActivities(), await getImages()];
   return {
     _id: row.id,
     title: row.title,
