@@ -360,7 +360,7 @@ const ProjectBoard: React.FC<{
                       <button
                         type="button"
                         className="task-cancel lane-add-task"
-                        disabled={movePending}
+                        disabled={movePending || taskSavePending}
                         onClick={() => setCreateLane(status)}
                       >
                         Add task
