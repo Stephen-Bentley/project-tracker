@@ -1,6 +1,12 @@
 import { pool } from '../config/db';
 import { env } from '../config/env';
-import { domainError, getProject, isProjectMember, newId } from './postgres';
+import {
+  domainError,
+  getProject,
+  isProjectMember,
+  newId,
+  withActiveProject,
+} from './postgres';
 
 export class ProjectService {
   static async createProject(
@@ -44,17 +50,20 @@ export class ProjectService {
   }
   static async getProjectsByMember(userId: string) {
     const result = await pool.query(
-      'SELECT project_id FROM project_members WHERE user_id = $1 ORDER BY project_id',
+      `SELECT m.project_id FROM project_members m JOIN projects p ON p.id = m.project_id
+        WHERE m.user_id = $1 AND p.deleted_at IS NULL ORDER BY m.project_id`,
       [userId]
     );
-    return Promise.all(
-      result.rows.map((row: any) => getProject(row.project_id))
+    const projects = await Promise.all(
+      result.rows.map((row) => getProject(row.project_id))
     );
+    return projects.filter((project) => project !== undefined);
   }
   static async getProjectReviewCounts(userId: string) {
     const { rows } = await pool.query(
       `SELECT t.project_id, COUNT(*)::int AS review_count
         FROM tasks t JOIN project_members m ON m.project_id = t.project_id
+        JOIN projects p ON p.id = t.project_id AND p.deleted_at IS NULL
         WHERE m.user_id = $1 AND t.status IN ('code_review', 'done')
         GROUP BY t.project_id`,
       [userId]
@@ -63,45 +72,96 @@ export class ProjectService {
       rows.map((row) => [row.project_id, row.review_count])
     );
   }
-  static async addMember(projectId: string, userId: string) {
-    if (!(await getProject(projectId)))
-      throw domainError('Project not found', 404);
-    if (
-      !(await pool.query('SELECT 1 FROM users WHERE id = $1', [userId]))
-        .rowCount
-    )
-      throw domainError('User not found', 404);
+  static async getDeletedProjects() {
+    const { rows } = await pool.query<{
+      id: string;
+      name: string;
+      deleted_at: Date;
+    }>(
+      'SELECT id, name, deleted_at FROM projects WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id'
+    );
+    return rows.map(({ id, name, deleted_at }) => ({
+      _id: id,
+      name,
+      deletedAt: deleted_at,
+    }));
+  }
+
+  static async deleteProject(projectId: string) {
+    const result = await pool.query(
+      'UPDATE projects SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL RETURNING id, name, deleted_at',
+      [projectId]
+    );
+    const project = result.rows[0];
+    if (!project) throw domainError('Active project not found', 404);
+    return {
+      _id: project.id,
+      name: project.name,
+      deletedAt: project.deleted_at,
+    };
+  }
+
+  static async restoreProject(projectId: string) {
+    const client = await pool.connect();
     try {
-      await pool.query(
-        'INSERT INTO project_members (project_id, user_id) VALUES ($1, $2)',
-        [projectId, userId]
+      await client.query('BEGIN');
+      const result = await client.query(
+        'UPDATE projects SET deleted_at = NULL WHERE id = $1 AND deleted_at IS NOT NULL',
+        [projectId]
       );
-    } catch (error: any) {
-      if (error?.code === '23505')
-        throw domainError('User already in project', 409);
+      if (!result.rowCount) throw domainError('Deleted project not found', 404);
+      const project = await getProject(projectId, client);
+      await client.query('COMMIT');
+      return project;
+    } catch (error) {
+      await client.query('ROLLBACK');
       throw error;
+    } finally {
+      client.release();
     }
-    return { message: 'User added to project', projectId, userId };
+  }
+
+  static async addMember(projectId: string, userId: string) {
+    return withActiveProject(projectId, async (db) => {
+      if (
+        !(await db.query('SELECT 1 FROM users WHERE id = $1', [userId]))
+          .rowCount
+      )
+        throw domainError('User not found', 404);
+      try {
+        await db.query(
+          'INSERT INTO project_members (project_id, user_id) VALUES ($1, $2)',
+          [projectId, userId]
+        );
+      } catch (error: any) {
+        if (error?.code === '23505')
+          throw domainError('User already in project', 409);
+        throw error;
+      }
+      return { message: 'User added to project', projectId, userId };
+    });
   }
   static async removeMember(
     projectId: string,
     userId: string,
     _currentUserId: string
   ) {
-    const project = await getProject(projectId);
-    if (!project) throw domainError('Project not found', 404);
-    if (project.createdBy._id === userId)
-      throw domainError('Cannot remove project creator');
-    if (
-      !(
-        await pool.query(
-          'DELETE FROM project_members WHERE project_id = $1 AND user_id = $2',
-          [projectId, userId]
-        )
-      ).rowCount
-    )
-      throw domainError('User not in project', 404);
-    return { message: 'User removed from project' };
+    return withActiveProject(projectId, async (db) => {
+      const project = await getProject(projectId, db);
+      if (!project) throw domainError('Project not found', 404);
+      if (project.createdBy._id === userId)
+        throw domainError('Cannot remove project creator');
+      if (
+        !(
+          await db.query(
+            'DELETE FROM project_members WHERE project_id = $1 AND user_id = $2',
+            [projectId, userId]
+          )
+        ).rowCount
+      )
+        throw domainError('User not in project', 404);
+      return { message: 'User removed from project' };
+    });
   }
   static async getProjectById(projectId: string, userId: string) {
     const project = await getProject(projectId);
@@ -131,6 +191,11 @@ export class ProjectService {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      const active = await client.query(
+        'SELECT id FROM projects WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE',
+        [projectId]
+      );
+      if (!active.rowCount) throw domainError('Project not found', 404);
       await client.query('DELETE FROM project_members WHERE project_id = $1', [
         projectId,
       ]);
@@ -143,19 +208,23 @@ export class ProjectService {
         'UPDATE projects SET updated_at = NOW() WHERE id = $1',
         [projectId]
       );
+      const updated = await getProject(projectId, client);
       await client.query('COMMIT');
+      return updated;
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
     } finally {
       client.release();
     }
-    return getProject(projectId);
   }
   static async getAllProjects() {
     const result = await pool.query(
-      'SELECT id FROM projects ORDER BY created_at DESC'
+      'SELECT id FROM projects WHERE deleted_at IS NULL ORDER BY created_at DESC'
     );
-    return Promise.all(result.rows.map((row: any) => getProject(row.id)));
+    const projects = await Promise.all(
+      result.rows.map((row) => getProject(row.id))
+    );
+    return projects.filter((project) => project !== undefined);
   }
 }

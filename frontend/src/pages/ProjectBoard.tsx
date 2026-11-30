@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { avatarSource } from '../utils/avatar';
-import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   DragDropContext,
   Droppable,
@@ -45,13 +45,14 @@ const ProjectBoard: React.FC<{
   taskSavePending?: boolean;
 }> = ({ updatedTask, updatedBoard, taskSavePending }) => {
   const location = useLocation();
-  const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
+  const { projectId } = useParams<{ projectId: string }>();
 
   const [ProjectName, setProjectName] = useState('');
   const [tasks, setTasks] = useState<Task[]>([]);
   const [members, setMembers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [unavailable, setUnavailable] = useState(false);
   const [createLane, setCreateLane] = useState<TaskStatus>();
   const [createdTask, setCreatedTask] = useState<Task>();
   const [showCompleted, setShowCompleted] = useState(false);
@@ -84,26 +85,28 @@ const ProjectBoard: React.FC<{
     if (!projectId) return;
     setMoveError('');
 
+    setUnavailable(false);
+    setLoading(true);
     const load = async () => {
       try {
         const [tasksData, projectData] = await Promise.all([
           getTasksByProject(projectId),
           getProjectById(projectId),
         ]);
+        if (currentProject.current !== projectId) return;
         setProjectName(projectData.name);
         setTasks(tasksData.map(normalizeTask));
         setMembers(projectData.members);
       } catch (err) {
         console.error(err);
-        alert('Failed to load project or tasks');
-        navigate('/projects');
+        if (currentProject.current === projectId) setUnavailable(true);
       } finally {
-        setLoading(false);
+        if (currentProject.current === projectId) setLoading(false);
       }
     };
 
     load();
-  }, [projectId, navigate]);
+  }, [projectId]);
 
   const handleCreateTask = async (
     title: string,
@@ -390,6 +393,14 @@ const ProjectBoard: React.FC<{
   };
 
   if (loading) return <p style={{ padding: 24 }}>Loading board...</p>;
+  if (unavailable) {
+    return (
+      <main className="board-page">
+        <h1>Project unavailable</h1>
+        <Link to="/projects">Back to projects</Link>
+      </main>
+    );
+  }
 
   return (
     <main className="board-page">

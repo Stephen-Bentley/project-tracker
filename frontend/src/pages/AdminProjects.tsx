@@ -3,6 +3,10 @@ import { Link } from 'react-router-dom';
 import {
   addUserToProject,
   createProject,
+  DeletedProject,
+  deleteProject,
+  getDeletedProjects,
+  restoreProject,
   getAllProjects,
   removeUserFromProject,
 } from '../api/projects';
@@ -11,7 +15,12 @@ import { Project } from '../types/projects';
 import { User } from '../types';
 import './AdminProjects.css';
 
-type Tab = 'my-projects' | 'all-projects' | 'new-project' | 'new-user';
+type Tab =
+  | 'my-projects'
+  | 'all-projects'
+  | 'deleted-projects'
+  | 'new-project'
+  | 'new-user';
 
 const AdminProjectsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<Tab>('my-projects');
@@ -31,6 +40,10 @@ const AdminProjectsPage: React.FC = () => {
     {}
   );
   const [memberAction, setMemberAction] = useState('');
+  const [deletedProjects, setDeletedProjects] = useState<DeletedProject[]>([]);
+  const [deletedLoading, setDeletedLoading] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Project>();
+  const [projectAction, setProjectAction] = useState(false);
 
   const isMember = (project: Project) =>
     project.members.some((member) => member._id === currentUserId);
@@ -51,6 +64,58 @@ const AdminProjectsPage: React.FC = () => {
       )
       .finally(() => setLoading(false));
   }, []);
+
+  const loadDeleted = async () => {
+    setDeletedLoading(true);
+    setError('');
+    try {
+      setDeletedProjects(await getDeletedProjects());
+    } catch {
+      setError('Could not load deleted projects. Try again.');
+    } finally {
+      setDeletedLoading(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || projectAction) return;
+    setProjectAction(true);
+    setError('');
+    setNotice('');
+    try {
+      const deleted = await deleteProject(deleteTarget._id);
+      setProjects((current) =>
+        current.filter((project) => project._id !== deleted._id)
+      );
+      setDeleteTarget(undefined);
+      setNotice(
+        deleted.name + ' was deleted. You can restore it from Deleted projects.'
+      );
+    } catch {
+      setError('Could not delete ' + deleteTarget.name + '. Try again.');
+    } finally {
+      setProjectAction(false);
+    }
+  };
+
+  const restore = async (deleted: DeletedProject) => {
+    if (projectAction) return;
+    setProjectAction(true);
+    setError('');
+    setNotice('');
+    try {
+      const project = await restoreProject(deleted._id);
+      setDeletedProjects((current) =>
+        current.filter((entry) => entry._id !== deleted._id)
+      );
+      setProjects((current) => [...current, project]);
+      setNotice(project.name + ' was restored.');
+    } catch {
+      setError('Could not restore ' + deleted.name + '. Try again.');
+    } finally {
+      setProjectAction(false);
+    }
+  };
 
   const createNewProject = async (event: FormEvent) => {
     event.preventDefault();
@@ -157,6 +222,7 @@ const AdminProjectsPage: React.FC = () => {
           [
             ['my-projects', 'My Projects'],
             ['all-projects', 'All Projects'],
+            ['deleted-projects', 'Deleted projects'],
             ['new-project', 'Create Project'],
             ['new-user', 'Create User'],
           ] as [Tab, string][]
@@ -166,7 +232,12 @@ const AdminProjectsPage: React.FC = () => {
             type="button"
             aria-pressed={activeTab === tab}
             className={activeTab === tab ? 'active' : ''}
-            onClick={() => setActiveTab(tab)}
+            disabled={projectAction}
+            onClick={() => {
+              setDeleteTarget(undefined);
+              setActiveTab(tab);
+              if (tab === 'deleted-projects') void loadDeleted();
+            }}
           >
             {label}
           </button>
@@ -181,6 +252,34 @@ const AdminProjectsPage: React.FC = () => {
         <p className="admin-alert success" role="status">
           {notice}
         </p>
+      )}
+      {activeTab === 'deleted-projects' && (
+        <section className="admin-section">
+          <h2>Deleted projects</h2>
+          {deletedLoading && <p>Loading deleted projects...</p>}
+          {!deletedLoading && !error && !deletedProjects.length && (
+            <p>No deleted projects.</p>
+          )}
+          {!deletedLoading && error && (
+            <button type="button" onClick={() => void loadDeleted()}>
+              Refresh deleted projects
+            </button>
+          )}
+          <div className="admin-grid">
+            {deletedProjects.map((project) => (
+              <article className="admin-project-card" key={project._id}>
+                <h3>{project.name}</h3>
+                <button
+                  type="button"
+                  disabled={projectAction}
+                  onClick={() => void restore(project)}
+                >
+                  Restore {project.name}
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
       )}
       {(activeTab === 'my-projects' || showAllProjects) && (
         <section className="admin-section">
@@ -198,6 +297,44 @@ const AdminProjectsPage: React.FC = () => {
               {visibleProjects.map((project) => (
                 <article className="admin-project-card" key={project._id}>
                   <h3>{project.name}</h3>
+                  {showAllProjects && deleteTarget?._id !== project._id && (
+                    <button
+                      type="button"
+                      className="admin-project-danger"
+                      disabled={projectAction || !!memberAction}
+                      onClick={() => setDeleteTarget(project)}
+                    >
+                      Delete project
+                      <span className="sr-only">{' ' + project.name}</span>
+                    </button>
+                  )}
+                  {showAllProjects && deleteTarget?._id === project._id && (
+                    <div
+                      className="admin-project-confirm"
+                      role="group"
+                      aria-label={'Delete ' + project.name}
+                    >
+                      <p>
+                        Delete {project.name}? Its board will be hidden. You can
+                        restore it from Deleted projects.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={projectAction}
+                        onClick={() => setDeleteTarget(undefined)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-project-danger"
+                        disabled={projectAction}
+                        onClick={() => void confirmDelete()}
+                      >
+                        Confirm delete
+                      </button>
+                    </div>
+                  )}
                   {project.description && <p>{project.description}</p>}
                   <small>
                     {project.members.length} member
