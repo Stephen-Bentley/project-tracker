@@ -1,10 +1,17 @@
+ssl_certificate /etc/nginx/tls/tracker.crt;
+ssl_certificate_key /etc/nginx/tls/tracker.key;
+ssl_protocols TLSv1.2 TLSv1.3;
+
 server {
     listen ${TRACKER_LAN_IP}:443 ssl;
     server_name _;
 
-    ssl_certificate /etc/nginx/tls/tracker.crt;
-    ssl_certificate_key /etc/nginx/tls/tracker.key;
-    ssl_protocols TLSv1.2 TLSv1.3;
+    return 308 https://${TRACKER_LAN_IP}:7448$request_uri;
+}
+
+server {
+    listen ${TRACKER_LAN_IP}:7448 ssl;
+    server_name _;
 
     client_max_body_size 12m;
 
