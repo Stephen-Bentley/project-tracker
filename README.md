@@ -33,6 +33,8 @@ Provisioning, client setup, token rotation, and revocation are documented in [MC
 
 `docker-compose.yml` runs PostgreSQL, the Express backend, and the frontend. It expects `DATABASE_URL`, `JWT_SECRET`, and PostgreSQL settings from an ignored environment file based on [.env.example](.env.example).
 
+On the homeserver, use the [HTTPS proxy](deploy/https/README.md) for browser access. The Secure session cookie renews short-lived access tokens over HTTPS.
+
 ## Verification
 
 Run the backend type check with:

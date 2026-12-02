@@ -1,5 +1,9 @@
 import axios from 'axios';
-import { clearSession, refreshAccessToken } from './session';
+import {
+  clearSession,
+  refreshAccessToken,
+  wasSessionRejected,
+} from './session';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
@@ -9,7 +13,6 @@ const api = axios.create({
   },
 });
 
-// Attach JWT automatically
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
   if (token && config.headers) {
@@ -21,28 +24,37 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error.config as typeof error.config & {
-      _retry?: boolean;
-    };
+    const request = error.config as typeof error.config & { _retry?: boolean };
+    const token = localStorage.getItem('token');
 
     if (
-      error.response?.status === 401 &&
-      originalRequest &&
-      !originalRequest._retry &&
-      !String(originalRequest.url).includes('/auth/refresh')
+      error.response?.status !== 401 ||
+      !request ||
+      request._retry ||
+      !token ||
+      String(request.url).includes('/auth/')
     ) {
-      originalRequest._retry = true;
+      throw error;
+    }
+
+    request._retry = true;
+    if (request.headers.Authorization === `Bearer ${token}`) {
       try {
-        const token = await refreshAccessToken();
-        originalRequest.headers.Authorization = `Bearer ${token}`;
-        return api(originalRequest);
-      } catch {
-        clearSession();
-        window.location.href = '/login';
+        await refreshAccessToken(token);
+      } catch (refreshError) {
+        if (
+          wasSessionRejected(refreshError) &&
+          localStorage.getItem('token') === token
+        ) {
+          clearSession();
+          window.location.replace('/login');
+        }
+        throw refreshError;
       }
     }
 
-    return Promise.reject(error);
+    if (!localStorage.getItem('token')) throw error;
+    return api(request);
   }
 );
 

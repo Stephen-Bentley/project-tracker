@@ -13,6 +13,12 @@ export const prepareDatabaseSchema = async () => {
   await pool.query(
     'ALTER TABLE public.projects ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ'
   );
+  await pool.query(
+    `ALTER TABLE public.users
+       ADD COLUMN IF NOT EXISTS refresh_retry_token_hash TEXT,
+       ADD COLUMN IF NOT EXISTS refresh_retry_request_id UUID,
+       ADD COLUMN IF NOT EXISTS refresh_retry_expires_at TIMESTAMPTZ`
+  );
 };
 
 export const connectDB = async (): Promise<void> => {
