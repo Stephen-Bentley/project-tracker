@@ -29,7 +29,15 @@ export const refresh = async (req: Request, res: Response) => {
   const refreshToken = getRefreshCookie(req);
   if (!refreshToken) return res.status(401).json({ message: 'Unauthorized' });
 
-  const result = await AuthService.refresh(refreshToken);
+  const candidate = req.body?.requestId;
+  const requestId =
+    typeof candidate === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      candidate
+    )
+      ? candidate.toLowerCase()
+      : undefined;
+  const result = await AuthService.refresh(refreshToken, requestId);
   setRefreshCookie(res, result.refreshToken);
   res.json({ token: result.token });
 };

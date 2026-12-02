@@ -1,0 +1,11 @@
+services:
+  proxy:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TRACKER_LAN_IP: ${TRACKER_LAN_IP:?Set TRACKER_LAN_IP}
+      TRACKER_HTTP_PORT: ${TRACKER_HTTP_PORT:-7448}
+    volumes:
+      - ./nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./tls:/etc/nginx/tls:ro

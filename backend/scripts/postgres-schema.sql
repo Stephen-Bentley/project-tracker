@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_content_type TEXT,
   refresh_token_hash TEXT,
   refresh_token_expires_at TIMESTAMPTZ,
+  refresh_retry_token_hash TEXT,
+  refresh_retry_request_id UUID,
+  refresh_retry_expires_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL
 );
