@@ -37,9 +37,15 @@ export class UserService {
   }
 
   static async getUserAvatar(userId: string) {
-    const user = await getUser(userId, true);
+    const result = await pool.query<{
+      avatar_image: Buffer | null;
+      avatar_content_type: string | null;
+    }>('SELECT avatar_image, avatar_content_type FROM users WHERE id = $1', [
+      userId,
+    ]);
+    const user = result.rows[0];
 
-    if (!user?.avatarImage || !user.avatarContentType) {
+    if (!user?.avatar_image || !user.avatar_content_type) {
       return null;
     }
 

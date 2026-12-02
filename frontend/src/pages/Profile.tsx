@@ -6,7 +6,7 @@ import {
   updateCurrentUser,
 } from '../api/users';
 import { User } from '../types';
-import SecureImage from '../components/SecureImage';
+import { avatarSource } from '../utils/avatar';
 import './Profile.css';
 
 interface ProfileProps {
@@ -128,7 +128,12 @@ const Profile: React.FC<ProfileProps> = ({ darkMode, onThemeChange }) => {
         <section className="profile-card profile-preview">
           <div className="profile-avatar">
             {avatarUrl && !avatarLoadFailed ? (
-              <SecureImage src={avatarUrl} alt="Profile" />
+              <img
+                key={avatarUrl}
+                src={avatarSource(avatarUrl)}
+                alt="Profile"
+                onError={() => setAvatarLoadFailed(true)}
+              />
             ) : (
               initials(displayName)
             )}
@@ -151,7 +156,7 @@ const Profile: React.FC<ProfileProps> = ({ darkMode, onThemeChange }) => {
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp,image/gif"
-              disabled={uploadingAvatar}
+              disabled={uploadingAvatar || saving}
               onChange={(event) => {
                 setAvatarLoadFailed(false);
                 uploadAvatar(event.target.files?.[0]);
@@ -178,7 +183,10 @@ const Profile: React.FC<ProfileProps> = ({ darkMode, onThemeChange }) => {
             </label>
           </div>
           {message && <p className="profile-message">{message}</p>}
-          <button className="primary-action" disabled={saving}>
+          <button
+            className="primary-action"
+            disabled={saving || uploadingAvatar}
+          >
             {saving ? 'Saving...' : 'Save changes'}
           </button>
         </form>

@@ -49,6 +49,7 @@ export const getUserAvatar = async (req: Request, res: Response) => {
   if (!result) return res.status(404).end();
 
   res.set('Cache-Control', 'no-store');
+  res.set('Cross-Origin-Resource-Policy', 'cross-origin');
   res.type(result.contentType).send(result.data);
 };
 

@@ -1,17 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api/api';
-import { apiAssetSource } from '../utils/avatar';
 
-type Props = (
-  { src: string; apiPath?: never } | { apiPath: string; src?: never }
-) & {
+type Props = {
+  apiPath: string;
   openable?: boolean;
   alt: string;
   className?: string;
 };
 
 const SecureImage: React.FC<Props> = ({
-  src,
   apiPath,
   alt,
   className,
@@ -28,12 +25,7 @@ const SecureImage: React.FC<Props> = ({
 
     const loadImage = async () => {
       try {
-        const response = await api.get(
-          apiPath ?? (apiAssetSource(src) || src),
-          {
-            responseType: 'blob',
-          }
-        );
+        const response = await api.get(apiPath, { responseType: 'blob' });
         if (isMounted) {
           objectUrl = URL.createObjectURL(response.data);
           setImageSrc(objectUrl);
@@ -53,7 +45,7 @@ const SecureImage: React.FC<Props> = ({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [apiPath, src]);
+  }, [apiPath]);
 
   if (error) {
     return (
